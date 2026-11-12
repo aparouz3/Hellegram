@@ -50,6 +50,7 @@
  */
 
 #include <openssl/aes.h>
+#include <openssl/aes_ige.h>
 #include <assert.h>
 #include <memory.h>
 #include <string.h>

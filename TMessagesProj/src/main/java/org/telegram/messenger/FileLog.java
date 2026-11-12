@@ -29,6 +29,7 @@ import com.google.gson.stream.JsonWriter;
 
 import org.telegram.messenger.time.FastDateFormat;
 import org.telegram.messenger.video.MediaCodecVideoConvertor;
+import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.Components.AnimatedFileDrawable;
@@ -44,12 +45,13 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class FileLog {
     private OutputStreamWriter streamWriter = null;
     private FastDateFormat dateFormat = null;
     private FastDateFormat fileDateFormat = null;
-    private DispatchQueue logQueue = null;
+    private DispatchQueue2 logQueue = null;
 
     private File currentFile = null;
     private File networkFile = null;
@@ -81,43 +83,58 @@ public class FileLog {
         return localInstance;
     }
 
-    public FileLog() {
-        // Clean up all existing log files (one-time cleanup on startup)
-        try {
-            File logDir = AndroidUtilities.getLogsDir();
-            if (logDir != null) {
-                File[] files = logDir.listFiles();
-                if (files != null) {
-                    for (File file : files) {
-                        file.delete();
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-        }
+    private FileLog() {
 
-        if (!BuildVars.LOGS_ENABLED) {
-            return;
-        }
-        init();
     }
 
 
     private static Gson gson;
     private static ExclusionStrategy exclusionStrategy;
-    private static HashSet<String> excludeRequests;
+    // Dumps are best-effort diagnostics: never backpressure the network thread.
+    private static final int MAX_PENDING_PROTOCOL_DUMPS = 8;
+    private static final AtomicInteger pendingProtocolDumps = new AtomicInteger();
+
+    private static void postProtocolDump(Runnable dump) {
+        if (pendingProtocolDumps.incrementAndGet() > MAX_PENDING_PROTOCOL_DUMPS) {
+            pendingProtocolDumps.decrementAndGet();
+            return;
+        }
+        try {
+            FileLog logger = getInstance();
+            if (logger.logQueue == null) {
+                pendingProtocolDumps.decrementAndGet();
+                return;
+            }
+            logger.logQueue.postRunnable(() -> {
+                try {
+                    dump.run();
+                } catch (Throwable e) {
+                    // Application callbacks may have changed Java fields/collections
+                    // by now. A failed debug dump must not affect request processing.
+                    Log.e(tag, "Unable to serialize asynchronous protocol dump", e);
+                } finally {
+                    pendingProtocolDumps.decrementAndGet();
+                }
+            });
+        } catch (Throwable e) {
+            pendingProtocolDumps.decrementAndGet();
+            Log.e(tag, "Unable to queue protocol dump", e);
+        }
+    }
 
     public static void dumpResponseAndRequest(int account, TLObject request, TLObject response, TLRPC.TL_error error, long requestMsgId, long startRequestTimeInMillis, int requestToken) {
         if (!BuildVars.DEBUG_PRIVATE_VERSION || !BuildVars.LOGS_ENABLED || request == null) {
             return;
         }
         String requestSimpleName = request.getClass().getSimpleName();
-        checkGson();
-
-        if (excludeRequests.contains(requestSimpleName) && error == null) {
+        if (error == null && ("TL_upload_getFile".equals(requestSimpleName) || "TL_upload_getWebFile".equals(requestSimpleName))) {
             return;
         }
-        try {
+        long time = System.currentTimeMillis();
+        long requestingTime = time - startRequestTimeInMillis;
+        boolean hasError = error != null;
+        postProtocolDump(() -> {
+            checkGson();
             String req = "req -> " + requestSimpleName + " : " + gson.toJson(request);
             String res = "null";
             if (response != null) {
@@ -125,71 +142,56 @@ public class FileLog {
             } else if (error != null) {
                 res = "err -> " + error.getClass().getSimpleName() + " : " + gson.toJson(error);
             }
-            String finalRes = res;
-            long time = System.currentTimeMillis();
-            FileLog.getInstance().logQueue.postRunnable(() -> {
-                try {
-                    String metadata = "requestMsgId=" + requestMsgId + " requestingTime=" + (System.currentTimeMillis() - startRequestTimeInMillis) +  " request_token=" + requestToken + " account=" + account;
-                    FileLog.getInstance().tlStreamWriter.write(getInstance().dateFormat.format(time) + " " + metadata);
-                    FileLog.getInstance().tlStreamWriter.write("\n");
-                    FileLog.getInstance().tlStreamWriter.write(req);
-                    FileLog.getInstance().tlStreamWriter.write("\n");
-                    FileLog.getInstance().tlStreamWriter.write(finalRes);
-                    FileLog.getInstance().tlStreamWriter.write("\n\n");
-                    FileLog.getInstance().tlStreamWriter.flush();
+            try {
+                String metadata = "requestMsgId=" + requestMsgId + " requestingTime=" + requestingTime + " request_token=" + requestToken + " account=" + account;
+                FileLog logger = getInstance();
+                logger.tlStreamWriter.write(logger.dateFormat.format(time) + " " + metadata);
+                logger.tlStreamWriter.write("\n");
+                logger.tlStreamWriter.write(req);
+                logger.tlStreamWriter.write("\n");
+                logger.tlStreamWriter.write(res);
+                logger.tlStreamWriter.write("\n\n");
+                logger.tlStreamWriter.flush();
 
-                    if (error != null) {
-                        Log.e(mtproto_tag, metadata);
-                        Log.e(mtproto_tag, req);
-                        Log.e(mtproto_tag, finalRes);
-                        Log.e(mtproto_tag, " ");
-                    } else {
-                        Log.d(mtproto_tag, metadata);
-                        Log.d(mtproto_tag, req);
-                        Log.d(mtproto_tag, finalRes);
-                        Log.d(mtproto_tag, " ");
-                    }
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-            });
-        } catch (Throwable e) {
-            FileLog.e(e, BuildVars.DEBUG_PRIVATE_VERSION);
-        }
+                int priority = hasError ? Log.ERROR : Log.DEBUG;
+                Log.println(priority, mtproto_tag, metadata);
+                Log.println(priority, mtproto_tag, req);
+                Log.println(priority, mtproto_tag, res);
+                Log.println(priority, mtproto_tag, " ");
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        });
     }
 
     public static void dumpUnparsedMessage(TLObject message, long messageId, int account) {
         if (!BuildVars.DEBUG_PRIVATE_VERSION || !BuildVars.LOGS_ENABLED || message == null) {
             return;
         }
-        try {
+        long time = System.currentTimeMillis();
+        boolean skipGson = gsonDisabled;
+        postProtocolDump(() -> {
             checkGson();
-            getInstance().dateFormat.format(System.currentTimeMillis());
-            String messageStr = "receive message -> " + message.getClass().getSimpleName() + " : " + (gsonDisabled ? message : gson.toJson(message));
-            String res = "null";
-            long time = System.currentTimeMillis();
-            FileLog.getInstance().logQueue.postRunnable(() -> {
-                try {
-                    String metadata = getInstance().dateFormat.format(time) + " msgId=" + messageId + " account=" + account;
+            String messageStr = "receive message -> " + message.getClass().getSimpleName() + " : " + (skipGson ? message : gson.toJson(message));
+            try {
+                FileLog logger = getInstance();
+                String metadata = logger.dateFormat.format(time) + " msgId=" + messageId + " account=" + account;
+                logger.tlStreamWriter.write(metadata);
+                logger.tlStreamWriter.write("\n");
+                logger.tlStreamWriter.write(messageStr);
+                logger.tlStreamWriter.write("\n\n");
+                logger.tlStreamWriter.flush();
 
-                    FileLog.getInstance().tlStreamWriter.write(metadata);
-                    FileLog.getInstance().tlStreamWriter.write("\n");
-                    FileLog.getInstance().tlStreamWriter.write(messageStr);
-                    FileLog.getInstance().tlStreamWriter.write("\n\n");
-                    FileLog.getInstance().tlStreamWriter.flush();
-
-                    Log.d(mtproto_tag, "msgId=" + messageId + " account=" + account);
-                    Log.d(mtproto_tag, messageStr);
-                    Log.d(mtproto_tag, " ");
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-            });
-        } catch (Throwable e) {
-        }
+                Log.d(mtproto_tag, "msgId=" + messageId + " account=" + account);
+                Log.d(mtproto_tag, messageStr);
+                Log.d(mtproto_tag, " ");
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        });
     }
 
-    private static boolean gsonDisabled;
+    private static volatile boolean gsonDisabled;
     public static void disableGson(boolean disable) {
         gsonDisabled = disable;
     }
@@ -219,11 +221,6 @@ public class FileLog {
                 privateFields.add("FLAG_" + i);
             }
 
-            //exclude file loading
-            excludeRequests = new HashSet<>();
-            excludeRequests.add("TL_upload_getFile");
-            excludeRequests.add("TL_upload_getWebFile");
-
             exclusionStrategy = new ExclusionStrategy() {
 
                 @Override
@@ -236,7 +233,7 @@ public class FileLog {
 
                 @Override
                 public boolean shouldSkipClass(Class<?> clazz) {
-                    return clazz.isInstance(DispatchQueue.class) || clazz.isInstance(AnimatedFileDrawable.class) || clazz.isInstance(ColorStateList.class) || clazz.isInstance(Context.class);
+                    return NativeByteBuffer.class.isAssignableFrom(clazz) || clazz.isInstance(DispatchQueue.class) || clazz.isInstance(AnimatedFileDrawable.class) || clazz.isInstance(ColorStateList.class) || clazz.isInstance(Context.class);
                 }
             };
             gson = new GsonBuilder()
@@ -295,6 +292,10 @@ public class FileLog {
                     field.setAccessible(true);
                     try {
                         Object value = field.get(src);
+                        // Native buffers can already have been returned to their pool.
+                        if (value instanceof NativeByteBuffer) {
+                            continue;
+                        }
                         if (value != null) {
                             Class clazz = value.getClass();
                             if (clazz.isInstance(DispatchQueue.class) || clazz.isInstance(AnimatedFileDrawable.class) || clazz.isInstance(ColorStateList.class) || clazz.isInstance(Context.class)) {
@@ -318,6 +319,41 @@ public class FileLog {
     private void init() {
         if (initied) {
             return;
+        }
+        if (initiing) {
+            if (BuildConfig.DEBUG_PRIVATE_VERSION) {
+                throw new IllegalStateException("double init call");
+            }
+        }
+        initiing = true;
+
+        dateFormat = FastDateFormat.getInstance("dd_MM_yyyy_HH_mm_ss.SSS", Locale.US);
+        fileDateFormat = FastDateFormat.getInstance("dd_MM_yyyy_HH_mm_ss", Locale.US);
+        String date = fileDateFormat.format(System.currentTimeMillis());
+        try {
+            File dir = AndroidUtilities.getLogsDir();
+            if (dir == null) {
+                return;
+            }
+            currentFile = new File(dir, date + ".txt");
+            tlRequestsFile = new File(dir, date + "_mtproto.txt");
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        try {
+            logQueue = new DispatchQueue2("logQueue");
+            currentFile.createNewFile();
+            FileOutputStream stream = new FileOutputStream(currentFile);
+            streamWriter = new OutputStreamWriter(stream);
+            streamWriter.write("-----start log " + date + "-----\n");
+            streamWriter.flush();
+
+            FileOutputStream tlStream = new FileOutputStream(tlRequestsFile);
+            tlStreamWriter = new OutputStreamWriter(tlStream);
+            tlStreamWriter.write("-----start log " + date + "-----\n");
+            tlStreamWriter.flush();
+        } catch (Exception e) {
+            e.printStackTrace();
         }
         initied = true;
         // === HELLEGRAM: file logging completely removed — never create log files. ===
@@ -462,7 +498,13 @@ public class FileLog {
 
     private static long dumpedHeap;
     public void dumpMemory(boolean force) {
-        // === HELLEGRAM: heap dumps disabled — no .hprof files. ===
+        if (!force && System.currentTimeMillis() - dumpedHeap < 30_000) return;
+        dumpedHeap = System.currentTimeMillis();
+        try {
+            Debug.dumpHprofData(new File(AndroidUtilities.getLogsDir(), getInstance().dateFormat.format(System.currentTimeMillis()) + "_heap.hprof").getAbsolutePath());
+        } catch (Exception e2) {
+            FileLog.e(e2);
+        }
     }
 
     public static void dumpANR() {

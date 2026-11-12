@@ -1,5 +1,5 @@
 /*
- * This file is a part of X-Android
+ * This file is a part of X-Core
  * Copyright © Vyacheslav Krylov 2014
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,17 +14,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * File created on 26/03/16 at 03:18
+ * File created on 11/06/2018
  */
 
-package me.vkryl.android.animator;
+package me.vkryl.core.reference;
 
-import android.view.View;
+import androidx.annotation.NonNull;
 
-import me.vkryl.android.ViewUtils;
+import java.lang.ref.Reference;
+import java.lang.ref.WeakReference;
 
-public interface Animated {
-  default void runOnceViewBecomesReady (View view, Runnable action) {
-    ViewUtils.runJustBeforeBeingDrawn(view, action);
+public interface ReferenceCreator<T> {
+  default Reference<T> newReference (@NonNull T item) {
+    return new WeakReference<>(item);
   }
 }

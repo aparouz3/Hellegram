@@ -1,5 +1,6 @@
 /*
- * Copyright (C) 2019 The Android Open Source Project
+ * This file is a part of X-Core
+ * Copyright © Vyacheslav Krylov 2014
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,8 +13,11 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * File created on 23/03/2023
  */
-@NonNullApi
-package com.google.android.exoplayer2.drm;
+package me.vkryl.core.lambda;
 
-import com.google.android.exoplayer2.util.NonNullApi;
+public interface FutureFloat {
+  float getFloatValue ();
+}
