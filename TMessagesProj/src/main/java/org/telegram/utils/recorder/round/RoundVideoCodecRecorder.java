@@ -14,8 +14,13 @@ import android.view.Surface;
 
 import androidx.annotation.NonNull;
 
+import org.telegram.messenger.partisan.voicechange.VoiceChangeType;
+import org.telegram.messenger.partisan.voicechange.VoiceChanger;
+import org.telegram.messenger.partisan.voicechange.VoiceChangerUtils;
+
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -93,6 +98,10 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
     private boolean audioStartAligned;
     private long alignedAudioStartDeltaUs;
 
+    // Hellegram: voice changer applied to the video-message audio track.
+    private VoiceChanger voiceChanger;
+    private final ArrayDeque<byte[]> changedAudioQueue = new ArrayDeque<>();
+
     RoundVideoCodecRecorder(
             @NonNull RoundVideoMp4Writer writer,
             long timelineOffsetUs,
@@ -121,6 +130,7 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
         try {
             createVideoEncoder();
             createAudioEncoder();
+            createVoiceChanger();
             videoCodec.start();
             prepared = true;
             diagnostics.log("codecs prepared: video=" + videoCodec.getName()
@@ -342,6 +352,34 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
         if (audioRecord.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("Unable to initialize AudioRecord");
     }
 
+    /**
+     * Hellegram: creates the voice changer for this recording, if the current chat has it enabled.
+     * The account/dialog pair is stored by {@code InstantCameraView2} before the session is built,
+     * because the recorder itself is created without chat context.
+     */
+    private void createVoiceChanger() {
+        long[] context = VoiceChangerUtils.getVideoMessageVoiceChangeContext();
+        if (context == null || context.length < 2) {
+            voiceChanger = null;
+            return;
+        }
+        try {
+            voiceChanger = VoiceChangerUtils.createVoiceChangerIfNeeded(
+                    (int) context[0],
+                    context[1],
+                    VoiceChangeType.VIDEO_MESSAGE,
+                    AUDIO_SAMPLE_RATE
+            );
+        } catch (Exception e) {
+            diagnostics.error("voice changer init failed", e);
+            voiceChanger = null;
+        }
+        if (voiceChanger != null) {
+            changedAudioQueue.clear();
+            diagnostics.log("voice changer enabled for video message");
+        }
+    }
+
     private void drainVideo() {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         try {
@@ -385,6 +423,11 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
             while (!outputEnded && !workersAbandoned) {
                 outputEnded = drainAudioOutput(info, inputEnded ? CODEC_TIMEOUT_US : 0);
                 if (outputEnded) break;
+                if (stopping) {
+                    // Hellegram: push the audio still buffered inside the voice changer
+                    // before the end-of-stream marker, so it is not lost.
+                    submittedFrames += flushVoiceChangerOutput(audioBasePtsUs, submittedFrames);
+                }
                 int index = audioCodec.dequeueInputBuffer(CODEC_TIMEOUT_US);
                 if (index < 0) continue;
                 if (stopping) {
@@ -428,6 +471,9 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
                             ? "AudioTimestamp" : "read completion"));
                 }
                 long ptsUs = audioBasePtsUs + framesToDurationUs(submittedFrames);
+                if (voiceChanger != null) {
+                    applyVoiceChange(buffer, bytesRead);
+                }
                 audioCodec.queueInputBuffer(index, 0, framesRead * AUDIO_BYTES_PER_FRAME, ptsUs, 0);
                 submittedFrames += framesRead;
                 notifyAudioReady();
@@ -436,8 +482,135 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
             if (!stopping) reportError(e);
             else diagnostics.error("audio capture failed while stopping", e);
         } finally {
+            // Hellegram: the record read can fail as soon as requestStop() stops the
+            // AudioRecord. Make sure the voice changer output and the end-of-stream
+            // marker are still submitted in that case.
+            if (stopping && !inputEnded && !workersAbandoned) {
+                finishAudioOnStop(audioBasePtsUs, submittedFrames);
+            }
             onWorkerExited();
         }
+    }
+
+    /** Hellegram: flushes the voice changer and submits the audio end-of-stream marker. */
+    private void finishAudioOnStop(long audioBasePtsUs, long submittedFrames) {
+        try {
+            submittedFrames += flushVoiceChangerOutput(audioBasePtsUs, submittedFrames);
+            int index;
+            long deadline = System.currentTimeMillis() + 2000;
+            while ((index = audioCodec.dequeueInputBuffer(CODEC_TIMEOUT_US)) < 0
+                    && !workersAbandoned
+                    && System.currentTimeMillis() < deadline) {
+                drainAudioOutput(new MediaCodec.BufferInfo(), 0);
+            }
+            if (index >= 0) {
+                long ptsUs = audioBasePtsUs == Long.MIN_VALUE
+                        ? 0
+                        : audioBasePtsUs + framesToDurationUs(submittedFrames);
+                audioCodec.queueInputBuffer(index, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+            }
+        } catch (Throwable e) {
+            diagnostics.error("audio finalization failed while stopping", e);
+        }
+    }
+
+    /**
+     * Hellegram: replaces the raw PCM in {@code buffer} with the voice-changed audio.
+     * The WORLD vocoder buffers ~350 ms before producing output, so while no changed
+     * audio is available the same amount of silence is fed to keep A/V in sync.
+     * The buffer keeps its original byte length so timestamps stay untouched.
+     */
+    private void applyVoiceChange(@NonNull ByteBuffer buffer, int bytesRead) {
+        byte[] raw = VoiceChangerUtils.getBytesFromByteBuffer(buffer, bytesRead);
+        voiceChanger.write(raw);
+        byte[] queued = changedAudioQueue.poll();
+        if (queued == null) {
+            queued = new byte[bytesRead];
+        }
+        buffer.clear();
+        if (queued.length >= bytesRead) {
+            buffer.put(queued, 0, bytesRead);
+            if (queued.length > bytesRead) {
+                byte[] rest = new byte[queued.length - bytesRead];
+                System.arraycopy(queued, bytesRead, rest, 0, rest.length);
+                changedAudioQueue.addFirst(rest);
+            }
+        } else {
+            buffer.put(queued);
+            for (int i = queued.length; i < bytesRead; i++) {
+                buffer.put((byte) 0);
+            }
+        }
+    }
+
+    /**
+     * Hellegram: waits for the voice changer to finish and feeds the remaining changed
+     * audio into the AAC encoder. Called from the audio thread once recording is stopping.
+     *
+     * @return the number of frames added to the encoder
+     */
+    private long flushVoiceChangerOutput(long audioBasePtsUs, long submittedFrames) {
+        VoiceChanger changer = voiceChanger;
+        if (changer == null) return 0;
+        voiceChanger = null;
+        long addedBytes = 0;
+        try {
+            changer.notifyWritingFinished();
+            long deadline = System.currentTimeMillis() + 3000;
+            while (!changer.isVoiceChangingFinished() && System.currentTimeMillis() < deadline) {
+                byte[] changed = changer.readAll();
+                if (changed != null && changed.length > 0) {
+                    changedAudioQueue.add(changed);
+                }
+                try {
+                    Thread.sleep(10);
+                } catch (InterruptedException ignored) {
+                }
+            }
+            byte[] changed = changer.readAll();
+            if (changed != null && changed.length > 0) {
+                changedAudioQueue.add(changed);
+            }
+            long drainDeadline = System.currentTimeMillis() + 1500;
+            MediaCodec.BufferInfo drainInfo = new MediaCodec.BufferInfo();
+            while (!changedAudioQueue.isEmpty()
+                    && !workersAbandoned
+                    && System.currentTimeMillis() < drainDeadline) {
+                byte[] queued = changedAudioQueue.poll();
+                if (queued == null || queued.length == 0) continue;
+                int index = audioCodec.dequeueInputBuffer(CODEC_TIMEOUT_US);
+                if (index < 0) {
+                    drainAudioOutput(drainInfo, 0);
+                    changedAudioQueue.addFirst(queued);
+                    continue;
+                }
+                ByteBuffer buffer = audioCodec.getInputBuffer(index);
+                if (buffer == null) {
+                    changedAudioQueue.addFirst(queued);
+                    continue;
+                }
+                buffer.clear();
+                int length = Math.min(queued.length, buffer.remaining());
+                buffer.put(queued, 0, length);
+                long ptsUs = audioBasePtsUs == Long.MIN_VALUE
+                        ? 0
+                        : audioBasePtsUs + framesToDurationUs(
+                        submittedFrames + addedBytes / AUDIO_BYTES_PER_FRAME);
+                audioCodec.queueInputBuffer(index, 0, length, ptsUs, 0);
+                addedBytes += length;
+                if (length < queued.length) {
+                    byte[] rest = new byte[queued.length - length];
+                    System.arraycopy(queued, length, rest, 0, rest.length);
+                    changedAudioQueue.addFirst(rest);
+                }
+            }
+        } catch (Throwable e) {
+            diagnostics.error("voice changer flush failed", e);
+        } finally {
+            changedAudioQueue.clear();
+        }
+        diagnostics.log("voice changer flushed: frames=" + addedBytes / AUDIO_BYTES_PER_FRAME);
+        return addedBytes / AUDIO_BYTES_PER_FRAME;
     }
 
     private void onWorkerExited() {
@@ -775,6 +948,16 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
         started = false;
         audioReadyListener = null;
         videoReadyListener = null;
+        VoiceChanger changer = voiceChanger;
+        voiceChanger = null;
+        changedAudioQueue.clear();
+        if (changer != null) {
+            try {
+                changer.forceStop();
+            } catch (Throwable e) {
+                diagnostics.error("voice changer stop failed", e);
+            }
+        }
         if (audioRecord != null) { audioRecord.release(); audioRecord = null; }
         if (videoInputSurface != null) { videoInputSurface.release(); videoInputSurface = null; }
         releaseCodec(videoCodec);

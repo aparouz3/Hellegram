@@ -113,6 +113,19 @@ public class VoiceChangerUtils {
                 .anyMatch(pair -> accountNum == pair.first && type == pair.second);
     }
 
+    // Hellegram: the round-video recorder is created without chat context, so the
+    // UI stores the active account/dialog here right before creating the session.
+    // The recorder reads it once when it is prepared.
+    private static volatile long[] videoMessageVoiceChangeContext;
+
+    public static void setVideoMessageVoiceChangeContext(int accountNum, long dialogId) {
+        videoMessageVoiceChangeContext = new long[]{accountNum, dialogId};
+    }
+
+    public static long[] getVideoMessageVoiceChangeContext() {
+        return videoMessageVoiceChangeContext;
+    }
+
     public static byte[] getBytesFromByteBuffer(ByteBuffer buffer, int len) {
         byte[] byteArray = new byte[len];
         int originalPosition = buffer.position();
