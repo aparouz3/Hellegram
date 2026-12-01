@@ -125,6 +125,25 @@ jobs:
         CMAKE_BUILD_PARALLEL_LEVEL: '4'
         USE_CCACHE: '1'
 
+    - name: Publish failure log (readable without auth)
+      if: failure()
+      run: |
+        if [ ! -f /tmp/gradle-build.log ]; then
+          exit 0
+        fi
+        {
+          echo "commit: ${{ github.sha }}"
+          echo "run: ${{ github.run_id }}"
+          echo
+          tail -n 3000 /tmp/gradle-build.log
+        } > ci-last-failure.log
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git checkout -B ci-logs
+        git add -f ci-last-failure.log
+        git commit -m "CI failure log for ${{ github.sha }}"
+        git push --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-logs
+
     - name: Publish Release (latest-build)
       env:
         GH_TOKEN: ${{ github.token }}

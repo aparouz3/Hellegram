@@ -1,4 +1,5 @@
 gh_token.txt
+ci-last-failure.log
 Hellegram2/
 .idea/
 .gradle/
