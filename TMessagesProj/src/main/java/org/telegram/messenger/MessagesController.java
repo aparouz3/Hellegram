@@ -8961,14 +8961,19 @@ public class MessagesController extends BaseController implements NotificationCe
                         }
                     }
                 }
-                promoDialogId = did;
                 if (res.proxy) {
+                    // Hellegram: don't show the sponsored proxy channel anywhere
+                    noDialog = true;
+                    promoDialogId = 0;
                     promoDialogType = PROMO_TYPE_PROXY;
-                } else if (!TextUtils.isEmpty(res.psa_type)) {
-                    promoDialogType = PROMO_TYPE_PSA;
-                    promoPsaType = res.psa_type;
                 } else {
-                    promoDialogType = PROMO_TYPE_OTHER;
+                    promoDialogId = did;
+                    if (!TextUtils.isEmpty(res.psa_type)) {
+                        promoDialogType = PROMO_TYPE_PSA;
+                        promoPsaType = res.psa_type;
+                    } else {
+                        promoDialogType = PROMO_TYPE_OTHER;
+                    }
                 }
                 proxyDialogAddress = proxyAddress + proxySecret;
                 promoPsaMessage = res.psa_message;
@@ -19804,7 +19809,7 @@ public class MessagesController extends BaseController implements NotificationCe
         NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_REACTIONS_READ);
     }
 
-    public SponsoredMessagesInfo getSponsoredMessages(long dialogId) {
+    public SponsoredMessagesInfo getSponsoredMessages_(long dialogId) {
         SponsoredMessagesInfo info = sponsoredMessages.get(dialogId);
         if (info != null && (info.loading || Math.abs(SystemClock.elapsedRealtime() - info.loadTime) <= 5 * 60 * 1000)) {
             return info;
@@ -19900,6 +19905,15 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
             });
         });
+        return null;
+    }
+
+    // Hellegram: sponsored (ads) messages fully disabled — return nothing and
+    // never fetch from the server, for every dialog (channels and bots alike).
+    // The rendering callers (ChatActivity.addSponsoredMessages + the ad-info view)
+    // already handle a null result, so no ads are ever shown. The original
+    // implementation lives on as getSponsoredMessages_ (unused).
+    public SponsoredMessagesInfo getSponsoredMessages(long dialogId) {
         return null;
     }
 
