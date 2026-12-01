@@ -188,4 +188,3 @@ public class ScreenTimeHistoryActivity extends BaseFragment {
         }
     }
 }
-EOF

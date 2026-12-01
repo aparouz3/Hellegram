@@ -34,6 +34,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
 import org.telegram.messenger.ScreenTimeTracker;
 import org.telegram.messenger.UserObject;
+import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -125,7 +126,7 @@ public class ScreenTimeActivity extends BaseFragment {
         // doing so froze the Screen Time page for seconds on open. Load in background,
         // then post the results back to update the adapter.
         final ScreenTimeTracker tracker = ScreenTimeTracker.getInstance();
-        AndroidUtilities.globalQueue.postRunnable(() -> {
+        Utilities.globalQueue.postRunnable(() -> {
             List<long[]> loadedData = tracker.getTodayPerChat();
             long otherMs = tracker.getOtherTimeToday();
             if (otherMs > 1000) {
