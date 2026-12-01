@@ -28,7 +28,7 @@ jobs:
     - name: Set up Android SDK
       uses: android-actions/setup-android@v3
       with:
-        packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1'
+        packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1'
 
     - name: Install ccache
       run: |
@@ -73,10 +73,9 @@ jobs:
         sudo rm -rf /usr/share/dotnet /opt/hostedtoolcache/go /opt/ghc /usr/local/share/boost 2>/dev/null || true
         sudo rm -rf /usr/local/lib/android/sdk/emulator /usr/local/lib/android/sdk/system-images 2>/dev/null || true
         sudo rm -rf /usr/local/lib/android/sdk/skins /usr/local/lib/android/sdk/.temp 2>/dev/null || true
-        sudo rm -rf /usr/local/lib/android/sdk/platforms/android-* 2>/dev/null || true  # keep only the one we need
         sudo rm -rf /usr/local/share/powershell /opt/microsoft /opt/MySQL 2>/dev/null || true
         sudo rm -rf /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/node /opt/hostedtoolcache/Python 2>/dev/null || true
-        sudo rm -rf /usr/local/lib/android/sdk/ndk/* /usr/local/lib/android/sdk/cmake/* 2>/dev/null || true
+        # Keep the platforms/NDK/CMake that setup-android just installed for this build.
         sudo rm -rf /usr/local/lib/android/sdk/build-tools/34.0.0 /usr/local/lib/android/sdk/build-tools/33.0.* 2>/dev/null || true
         sudo rm -rf /usr/share/swift /usr/share/miniconda /usr/share/rust /opt/az 2>/dev/null || true
         # 2b. The 12.10.x NDK object files are much larger; trim intermediate artifacts
@@ -98,8 +97,8 @@ jobs:
     - name: Build Debug APK
       run: ./gradlew :TMessagesProj_App:assembleAfatDebug --no-daemon --stacktrace --max-workers=4
       env:
-        APP_VERSION_CODE: 7038
-        APP_VERSION_NAME: 12.10.1-no-logs
+        APP_VERSION_CODE: 7371
+        APP_VERSION_NAME: 13.4.0-no-logs
         APP_PACKAGE: org.telegram.messenger
         IS_PRIVATE: false
         RELEASE_KEY_PASSWORD: android
