@@ -95,7 +95,25 @@ jobs:
         free -h
 
     - name: Build Debug APK
-      run: ./gradlew :TMessagesProj_App:assembleAfatDebug --no-daemon --stacktrace --max-workers=4
+      run: |
+        set +e
+        attempt=1
+        while true; do
+          ./gradlew :TMessagesProj_App:assembleAfatDebug --no-daemon --stacktrace --max-workers=4 \
+            --init-script ci/init-repos.gradle \
+            -Dorg.gradle.internal.repository.max.retries=10 \
+            -Dorg.gradle.internal.repository.initial.backoff=5000 2>&1 | tee /tmp/gradle-build.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+          if [ "$attempt" -ge 3 ] || ! grep -qE "status code 429|Could not resolve all|Repository .* is disabled|Could not GET '" /tmp/gradle-build.log; then
+            exit "$status"
+          fi
+          attempt=$((attempt + 1))
+          echo "Transient repository failure; retrying in 90s (attempt $attempt/3)"
+          sleep 90
+        done
       env:
         APP_VERSION_CODE: 7371
         APP_VERSION_NAME: 13.4.0-no-logs
