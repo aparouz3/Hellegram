@@ -45967,7 +45967,7 @@ public class ChatActivity extends BaseFragment implements
                     public void onDone(File file) {
                         AndroidUtilities.runOnUIThread(() -> MediaController.saveFile(file.getAbsolutePath(), ChatActivity.this.getContext(), 2, file.getName(), null, uri -> {
                             if (BulletinFactory.canShowBulletin(ChatActivity.this)) {
-                                BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.ic_download, getString(R.string.SaveToDownloads)).show();
+                                BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.ic_download_json, getString(R.string.SaveToDownloads)).show();
                             }
                         }));
                     }
