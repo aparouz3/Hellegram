@@ -143,6 +143,7 @@ import com.google.zxing.common.detector.MathUtils;
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.AntiDeleteStore;
 import org.telegram.messenger.AppGlobalConfig;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BotForumHelper;
@@ -45967,7 +45968,7 @@ public class ChatActivity extends BaseFragment implements
                     public void onDone(File file) {
                         AndroidUtilities.runOnUIThread(() -> MediaController.saveFile(file.getAbsolutePath(), ChatActivity.this.getContext(), 2, file.getName(), null, uri -> {
                             if (BulletinFactory.canShowBulletin(ChatActivity.this)) {
-                                BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.ic_download_json, getString(R.string.SaveToDownloads)).show();
+                                BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.ic_download, getString(R.string.SaveToDownloads)).show();
                             }
                         }));
                     }

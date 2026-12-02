@@ -1000,8 +1000,6 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
 
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                invalidateBlurredSourcesView.bringToFrontIfNeeded();
-
                 int allHeight;
                 int widthSize = MeasureSpec.getSize(widthMeasureSpec);
                 int heightSize = MeasureSpec.getSize(heightMeasureSpec);
@@ -1441,9 +1439,6 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
                         });
                         floatingDateAnimation.start();
                     }
-                }
-                if (dy != 0) {
-                    invalidateMergedVisibleBlurredPositionsAndSources(BLUR_INVALIDATE_FLAG_SCROLL);
                 }
                 checkScrollForLoad(true);
                 updateMessagesVisiblePart();

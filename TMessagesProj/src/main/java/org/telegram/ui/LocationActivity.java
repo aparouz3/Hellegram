@@ -234,7 +234,6 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
     private AnimatorSet animatorSet;
 
     private IMapsProvider.IMarker lastPressedMarker;
-    private VenueLocation lastPressedVenue;
     private FrameLayout lastPressedMarkerView;
 
     private boolean checkPermission = true;

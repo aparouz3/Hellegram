@@ -627,18 +627,6 @@ public class DataSettingsActivity extends BaseFragment {
         return listView;
     }
 
-    private void setStorageDirectory(String storageDir) {
-        SharedConfig.storageCacheDir = storageDir;
-        SharedConfig.saveConfig();
-        if (storageDir != null) {
-            SharedConfig.readOnlyStorageDirAlertShowed = false;
-        }
-        rebind(storageNumRow);
-        ImageLoader.getInstance().checkMediaPaths(() -> {
-            CacheControlActivity.resetCalculatedTotalSIze();
-            loadCacheSize();
-        });
-    }
 
     @Override
     protected void onDialogDismiss(Dialog dialog) {

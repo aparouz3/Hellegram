@@ -673,7 +673,7 @@ public class EmbedBottomSheet extends BottomSheet {
                     }
 
                     setOnShowListener(null);
-                    if (animated && PipVideoOverlay.IS_TRANSITION_ANIMATION_SUPPORTED) {
+                    if (animated) {
                         TextureView textureView = videoView.getTextureView();
                         View controlsView = videoView.getControlsView();
                         ImageView textureImageView = videoView.getTextureImageView();
@@ -727,7 +727,7 @@ public class EmbedBottomSheet extends BottomSheet {
                         }
                     }
 
-                    if (animated && PipVideoOverlay.IS_TRANSITION_ANIMATION_SUPPORTED) {
+                    if (animated) {
                         setOnShowListener(onShowListener);
                         RectOld rect = getPipRect(false, aspectRatio);
 
@@ -927,7 +927,7 @@ public class EmbedBottomSheet extends BottomSheet {
             if (isYouTube) {
                 runJsCode("hideControls();");
             }
-            if (animated && PipVideoOverlay.IS_TRANSITION_ANIMATION_SUPPORTED) {
+            if (animated) {
                 animationInProgress = true;
 
                 View view = videoView.getAspectRatioView();

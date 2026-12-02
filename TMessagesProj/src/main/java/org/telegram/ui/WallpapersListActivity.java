@@ -1812,10 +1812,6 @@ public class WallpapersListActivity extends BaseFragment implements Notification
                     view = new TextInfoPrivacyCell(mContext);
                     break;
                 }
-                case 3: {
-                    view = new TextInfoPrivacyCell(mContext);
-                    break;
-                }
                 case 2:
                 default: {
                     view = new WallpaperCell(mContext) {

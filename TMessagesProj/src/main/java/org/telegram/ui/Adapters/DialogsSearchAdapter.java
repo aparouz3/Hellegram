@@ -871,8 +871,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     public static void clearRecentSearch(int currentAccount) {
         MessagesStorage.getInstance(currentAccount).getStorageQueue().postRunnable(() -> {
             try {
-                finalQueryFilter.insert(0, "DELETE FROM search_recent WHERE ");
-                MessagesStorage.getInstance(currentAccount).getDatabase().executeFast(finalQueryFilter.toString()).stepThis().dispose();
+                MessagesStorage.getInstance(currentAccount).getDatabase().executeFast("DELETE FROM search_recent WHERE 1").stepThis().dispose();
             } catch (Exception e) {
                 FileLog.e(e);
             }

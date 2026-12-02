@@ -123,6 +123,8 @@ public class ScreenTimeHistoryActivity extends BaseFragment {
         @Override
         public int getItemCount() { return days.size(); }
         @Override
+        public boolean isEnabled(RecyclerView.ViewHolder holder) { return true; }
+        @Override
         public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
             return new RecyclerView.ViewHolder(new TextCell(context, getResourceProvider())) {};
         }

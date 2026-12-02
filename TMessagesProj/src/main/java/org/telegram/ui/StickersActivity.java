@@ -291,14 +291,6 @@ public class StickersActivity extends BaseFragment implements NotificationCenter
         return listView;
     }
 
-    @Override
-    public boolean onBackPressed(boolean invoked) {
-        if (!selectedSets.isEmpty()) {
-            if (invoked) clearSelected();
-            return false;
-        }
-        return super.onBackPressed(invoked);
-    }
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {

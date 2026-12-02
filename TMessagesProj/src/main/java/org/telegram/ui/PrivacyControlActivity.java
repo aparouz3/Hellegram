@@ -530,7 +530,6 @@ public class PrivacyControlActivity extends BaseFragment implements Notification
         return true;
     }
 
-    private int shakeDp = 4;
 
     @Override
     public View createView(Context context) {

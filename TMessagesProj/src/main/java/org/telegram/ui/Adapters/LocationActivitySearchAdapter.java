@@ -105,10 +105,4 @@ public class LocationActivitySearchAdapter extends BaseLocationAdapter {
         return true;
     }
 
-    @Override
-    protected void notifyStartSearch(boolean wasSearching, int oldItemCount, boolean animated) {
-        if (wasSearching)
-            return;
-        notifyDataSetChanged();
-    }
 }

@@ -42,8 +42,10 @@ import org.telegram.ui.LaunchActivity;
 
 import java.io.File;
 import java.io.RandomAccessFile;
+import java.io.UnsupportedEncodingException;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -430,17 +432,17 @@ public class SharedConfig {
         }
 
         public String getLink() {
-            StringBuilder url = new StringBuilder(!TextUtils.isEmpty(secret) ? "https://t.me/proxy?" : "https://t.me/socks?");
+            StringBuilder url = new StringBuilder(!TextUtils.isEmpty(settings.getSecret()) ? "https://t.me/proxy?" : "https://t.me/socks?");
             try {
-                url.append("server=").append(URLEncoder.encode(address, "UTF-8")).append("&").append("port=").append(port);
-                if (!TextUtils.isEmpty(username)) {
-                    url.append("&user=").append(URLEncoder.encode(username, "UTF-8"));
+                url.append("server=").append(URLEncoder.encode(settings.getAddress(), "UTF-8")).append("&").append("port=").append(settings.getPort());
+                if (!TextUtils.isEmpty(settings.getUser())) {
+                    url.append("&user=").append(URLEncoder.encode(settings.getUser(), "UTF-8"));
                 }
-                if (!TextUtils.isEmpty(password)) {
-                    url.append("&pass=").append(URLEncoder.encode(password, "UTF-8"));
+                if (!TextUtils.isEmpty(settings.getPassword())) {
+                    url.append("&pass=").append(URLEncoder.encode(settings.getPassword(), "UTF-8"));
                 }
-                if (!TextUtils.isEmpty(secret)) {
-                    url.append("&secret=").append(URLEncoder.encode(secret, "UTF-8"));
+                if (!TextUtils.isEmpty(settings.getSecret())) {
+                    url.append("&secret=").append(URLEncoder.encode(settings.getSecret(), "UTF-8"));
                 }
             } catch (UnsupportedEncodingException ignored) {}
             return url.toString();

@@ -1999,69 +1999,6 @@ public class ChatRightsEditActivity extends BaseFragment implements Notification
                     view = checkBoxCell;
                     ThemeBind.backgroundColor(view, Theme.key_windowBackgroundWhite);
                     break;
-                case VIEW_TYPE_ADD_BOT_CELL:
-                    addBotButtonContainer = new FrameLayout(mContext);
-                    addBotButtonContainer.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
-                    addBotButton = new FrameLayout(mContext);
-                    addBotButtonText = new AnimatedTextView(mContext, true, false, false);
-                    addBotButtonText.setTypeface(AndroidUtilities.bold());
-                    addBotButtonText.setTextColor(0xffffffff);
-                    addBotButtonText.setTextSize(AndroidUtilities.dp(14));
-                    addBotButtonText.setGravity(Gravity.CENTER);
-                    addBotButtonText.setText(LocaleController.getString(R.string.AddBotButton) + " " + (asAdmin ? LocaleController.getString(R.string.AddBotButtonAsAdmin) : LocaleController.getString(R.string.AddBotButtonAsMember)));
-                    addBotButton.addView(addBotButtonText, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
-                    addBotButton.setBackground(Theme.AdaptiveRipple.filledRectByKey(Theme.key_featuredStickers_addButton, 4));
-                    addBotButton.setOnClickListener(e -> onDonePressed());
-                    addBotButtonContainer.addView(addBotButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.FILL, 14, 28, 14, 14));
-                    addBotButtonContainer.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                    View bg = new View(mContext);
-                    bg.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
-                    addBotButtonContainer.setClipChildren(false);
-                    addBotButtonContainer.setClipToPadding(false);
-                    addBotButtonContainer.addView(bg, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 800, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL, 0, 0, 0, -800));
-                    view = addBotButtonContainer;
-                    break;
-                case VIEW_TYPE_RANK_CELL:
-                    PollEditTextCell cell = rankEditTextCell = new PollEditTextCell(mContext, null);
-                    cell.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-                    cell.addTextWatcher(new TextWatcher() {
-                        @Override
-                        public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-
-                        }
-
-                        @Override
-                        public void onTextChanged(CharSequence s, int start, int before, int count) {
-
-                        }
-
-                        @Override
-                        public void afterTextChanged(Editable s) {
-                            if (ignoreTextChange) {
-                                return;
-                            }
-                            currentRank = s.toString();
-                            RecyclerView.ViewHolder holder = listView.findViewHolderForAdapterPosition(rankHeaderRow);
-                            if (holder != null) {
-                                setTextLeft(holder.itemView);
-                            }
-                        }
-                    });
-                    view = cell;
-                    break;
-                case VIEW_TYPE_TAG_CELL:
-                    final TagEditCell cell2 = new TagEditCell(mContext, currentAccount, -chatId, resourceProvider);
-                    view = cell2;
-                    break;
-                case VIEW_TYPE_INNER_CHECK:
-                    CheckBoxCell checkBoxCell = new CheckBoxCell(mContext, 4, 21, getResourceProvider());
-                    checkBoxCell.setPad(1);
-                    checkBoxCell.getCheckBoxRound().setDrawBackgroundAsArc(14);
-                    checkBoxCell.getCheckBoxRound().setColor(Theme.key_switch2TrackChecked, Theme.key_radioBackground, Theme.key_checkboxCheck);
-                    checkBoxCell.setEnabled(true);
-                    view = checkBoxCell;
-                    view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-                    break;
             }
             return new RecyclerListView.Holder(view);
         }

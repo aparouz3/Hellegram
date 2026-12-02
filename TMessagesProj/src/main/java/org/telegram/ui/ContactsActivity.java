@@ -180,16 +180,6 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
 
     public ContactsActivity(Bundle args) {
         super(args);
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            scrollableViewNoiseSuppressor = new DownscaleScrollableNoiseSuppressor();
-            iBlur3SourceGlassFrosted = new BlurredBackgroundSourceRenderNode(null);
-            iBlur3SourceGlass = new BlurredBackgroundSourceRenderNode(null);
-        } else {
-            scrollableViewNoiseSuppressor = null;
-            iBlur3SourceGlassFrosted = null;
-            iBlur3SourceGlass = null;
-        }
     }
 
     @Override
@@ -768,30 +758,6 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
                     }
                     scrollUpdated = true;
                 }
-
-//                if (scrollingManually) {
-//                    final boolean searchForcedVisible = animatorSearchHasQuery.getValue() || (firstVisibleItem == 0 && firstViewTop >= (listView.getPaddingTop() /*- dp(DialogsActivity.SEARCH_FIELD_HEIGHT)*/));
-//                    float searchH = animatorSearchFieldHeight.getFactor();
-//                    if (!searchForcedVisible && dy != 0) {
-//                        searchH = MathUtils.clamp(searchH - dy, 0, dp(DialogsActivity.SEARCH_FIELD_HEIGHT));
-//                        animatorSearchFieldHeight.forceFactor(searchH);
-//                    }
-//
-//                    final boolean searchVisible = searchForcedVisible || (animatorSearchFieldHeight.getFactor() > 0);
-//                    animatorSearchFieldVisible.setValue(searchVisible, true);
-//                }
-
-                final boolean shadowVisible = !(firstVisibleItem == 0 && firstViewTop >= listView.getPaddingTop());
-                headerShadowView.setShadowVisible(shadowVisible, true);
-
-                lastScrollToDown = dy < 0;
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && scrollableViewNoiseSuppressor != null) {
-                    scrollableViewNoiseSuppressor.onScrolled(dx, dy);
-                    blur3_InvalidateBlur();
-                }
-
-                checkUi_searchFieldY();
             }
         });
 

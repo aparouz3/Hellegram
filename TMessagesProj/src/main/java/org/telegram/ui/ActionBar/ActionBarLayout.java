@@ -3039,27 +3039,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 FileLog.e(e);
             }
         }
-        for (int j = 0, N = themeAnimatorDelegate.size(); j < N; j++) {
-            ThemeDescription.ThemeDescriptionDelegate delegate = themeAnimatorDelegate.get(j);
-            if (delegate != null) {
-                delegate.didSetColor();
-                delegate.onAnimationProgress(value);
-            }
-        }
-        if (presentingFragmentDescriptions != null) {
-            for (int i = 0, N = presentingFragmentDescriptions.size(); i < N; i++) {
-                ThemeDescription description = presentingFragmentDescriptions.get(i);
-                int key = description.getCurrentKey();
-                description.setColor(Theme.getColor(key, description.resourcesProvider), false, false);
-            }
-        }
-        if (animationProgressListener != null) {
-            animationProgressListener.setProgress(value);
-        }
-        if (delegate != null) {
-            delegate.onThemeProgress(value);
-        }
-        globallyUpdateColors(this);
     }
 
     @Keep

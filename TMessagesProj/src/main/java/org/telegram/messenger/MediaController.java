@@ -1202,6 +1202,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private Runnable recordStartRunnable;
     private DispatchQueue2 recordQueue;
     private DispatchQueue2 fileEncodingQueue;
+    private org.telegram.messenger.partisan.voicechange.VoiceChanger voiceChanger;
     private Runnable recordRunnable = new Runnable() {
         @Override
         public void run() {
@@ -3066,6 +3067,81 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             playingMessageObject.resetPlayingProgress();
         }
         playMessage(messageObject);
+    }
+
+    // Separate queue for "Play Next" items. These are played in order BEFORE the
+    // normal playlist, bypassing shuffle/repeat/reverse strategies. When the queue
+    // is empty, the normal playback strategy takes over again.
+    private final ArrayList<MessageObject> playNextQueue = new ArrayList<>();
+
+    public ArrayList<MessageObject> getPlayNextQueue() {
+        return playNextQueue;
+    }
+
+    public void clearPlayNextQueue() {
+        playNextQueue.clear();
+        int notifyAccount = playingMessageObject != null ? playingMessageObject.currentAccount : UserConfig.selectedAccount;
+        if (notifyAccount < 0 || notifyAccount >= UserConfig.MAX_ACCOUNT_COUNT) {
+            notifyAccount = UserConfig.selectedAccount;
+        }
+        NotificationCenter.getInstance(notifyAccount).postNotificationName(NotificationCenter.playNextQueueChanged);
+    }
+
+    public void addToPlaylistNext(MessageObject messageObject) {
+        if (messageObject == null) {
+            return;
+        }
+        // Fix invalid account number up-front: local/saved voice messages can carry an
+        // out-of-range account, which crashes playMessage() (MessagesController/FileLoader/NotificationCenter)
+        if (messageObject.currentAccount < 0 || messageObject.currentAccount >= UserConfig.MAX_ACCOUNT_COUNT) {
+            messageObject.currentAccount = UserConfig.selectedAccount;
+        }
+        // Allow duplicates: the same song may be added to "Play Next" multiple times
+        playNextQueue.add(messageObject);
+
+        // Notify with a valid account instance (voice messages may have invalid account numbers)
+        int notifyAccount = messageObject.currentAccount;
+        if (notifyAccount < 0 || notifyAccount >= UserConfig.MAX_ACCOUNT_COUNT) {
+            notifyAccount = UserConfig.selectedAccount;
+        }
+        NotificationCenter.getInstance(notifyAccount).postNotificationName(NotificationCenter.playNextQueueChanged);
+    }
+
+    // === QUEUE === (remove a specific item from the Play Next queue)
+    public void removeFromPlayNextQueue(int index) {
+        if (index < 0 || index >= playNextQueue.size()) {
+            return;
+        }
+        playNextQueue.remove(index);
+        int notifyAccount = playingMessageObject != null ? playingMessageObject.currentAccount : UserConfig.selectedAccount;
+        if (notifyAccount < 0 || notifyAccount >= UserConfig.MAX_ACCOUNT_COUNT) {
+            notifyAccount = UserConfig.selectedAccount;
+        }
+        NotificationCenter.getInstance(notifyAccount).postNotificationName(NotificationCenter.playNextQueueChanged);
+    }
+
+    // === QUEUE === (jump to a specific item: remove it from the queue and play it now)
+    public void playFromPlayNextQueue(int index) {
+        if (index < 0 || index >= playNextQueue.size()) {
+            return;
+        }
+        MessageObject item = playNextQueue.remove(index);
+        if (item == null) {
+            return;
+        }
+        if (item.currentAccount < 0 || item.currentAccount >= UserConfig.MAX_ACCOUNT_COUNT) {
+            item.currentAccount = UserConfig.selectedAccount;
+        }
+        if (playingMessageObject != null) {
+            playingMessageObject.resetPlayingProgress();
+        }
+        playMusicAgain = true;
+        playMessage(item);
+        int notifyAccount = item.currentAccount;
+        if (notifyAccount < 0 || notifyAccount >= UserConfig.MAX_ACCOUNT_COUNT) {
+            notifyAccount = UserConfig.selectedAccount;
+        }
+        NotificationCenter.getInstance(notifyAccount).postNotificationName(NotificationCenter.playNextQueueChanged);
     }
 
     private void playNextMessageWithoutOrder(boolean byStop) {
@@ -5384,6 +5460,14 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 fileBuffer.rewind();
 
                 audioRecorder.startRecording();
+                // === VOICE_CHANGER START === (create per-chat voice changer if enabled)
+                voiceChanger = org.telegram.messenger.partisan.voicechange.VoiceChangerUtils.createVoiceChangerIfNeeded(
+                        currentAccount,
+                        dialogId,
+                        org.telegram.messenger.partisan.voicechange.VoiceChangeType.VOICE_MESSAGE,
+                        audioRecorder.getSampleRate()
+                );
+                // === VOICE_CHANGER END ===
             } catch (Exception e) {
                 FileLog.e(e);
                 recordingAudio = null;
@@ -5636,6 +5720,29 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(recordingCurrentAccount).postNotificationName(NotificationCenter.recordStopped, recordingGuid, send == 2 ? 1 : 0));
         });
     }
+
+    // === VOICE_CHANGER START === (live toggle while recording)
+    public boolean isVoiceChangingActive() {
+        return voiceChanger != null;
+    }
+
+    public void setVoiceChangingEnabled(boolean enabled) {
+        if (enabled && voiceChanger == null) {
+            if (audioRecorder != null) {
+                voiceChanger = org.telegram.messenger.partisan.voicechange.VoiceChangerUtils.createVoiceChangerIfNeeded(
+                        recordingCurrentAccount,
+                        recordDialogId,
+                        org.telegram.messenger.partisan.voicechange.VoiceChangeType.VOICE_MESSAGE,
+                        audioRecorder.getSampleRate()
+                );
+            }
+        } else if (!enabled && voiceChanger != null) {
+            org.telegram.messenger.partisan.voicechange.VoiceChanger oldChanger = voiceChanger;
+            voiceChanger = null;
+            oldChanger.forceStop();
+        }
+    }
+    // === VOICE_CHANGER END ===
 
     private static class MediaLoader implements NotificationCenter.NotificationCenterDelegate {
 

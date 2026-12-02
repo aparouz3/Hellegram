@@ -3737,30 +3737,6 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 if (summaryReplySelector != null) {
                     summaryReplySelector.setState(new int[]{});
                 }
-                button.setPressed(false);
-                if (currentMessageObject.scheduled) {
-                    Toast.makeText(getContext(), getString(R.string.MessageScheduledBotAction), Toast.LENGTH_LONG).show();
-                } else {
-                    if (delegate != null && !button.isLocked) {
-                        if (button.buttonCustom != null) {
-                            delegate.didPressCustomBotButton(this, button.buttonCustom);
-                        } else if (button.button != null) {
-                            delegate.didPressBotButton(this, button.button);
-                        }
-                    }
-                }
-                pressedBotButton = -1;
-                invalidateOutbounds();
-            }
-        } else if (event.getAction() == MotionEvent.ACTION_CANCEL) {
-            if (pressedBotButton != -1) {
-                BotButton button = botButtons.get(pressedBotButton);
-                if (button.selectorDrawable != null) {
-                    button.selectorDrawable.setState(StateSet.NOTHING);
-                }
-                button.setPressed(false);
-                pressedBotButton = -1;
-                invalidateOutbounds();
             }
         } else if (event.getAction() == MotionEvent.ACTION_UP) {
             if (summaryBounce.isPressed()) {
