@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 public class UrlDownloadHelper {
 
     private static final Pattern URL_PATTERN = Pattern.compile(
-            "(https?://(?:www\.)?(?:youtube\.com/(?:watch\?v=|shorts/)|youtu\.be/|x\.com/|twitter\.com/)[^\s]+)",
+            "(https?://(?:www\\.)?(?:youtube\\.com/(?:watch\\?v=|shorts/)|youtu\\.be/|x\\.com/|twitter\\.com/)[^\\s]+)",
             Pattern.CASE_INSENSITIVE);
 
     public static String findUrl(String text) {
