@@ -103,9 +103,8 @@ jobs:
         set +e
         attempt=1
         while true; do
-          ./gradlew :TMessagesProj:compileDebugJavaWithJavac --no-daemon --stacktrace --max-workers=4 \
+          ./gradlew :TMessagesProj_App:assembleAfatDebug --no-daemon --stacktrace --max-workers=4 \
             --init-script ci/init-repos.gradle \
-            --init-script ci/diagnose.gradle \
             -Dorg.gradle.internal.repository.max.retries=10 \
             -Dorg.gradle.internal.repository.initial.backoff=5000 2>&1 | tee /tmp/gradle-build.log
           status=${PIPESTATUS[0]}
@@ -140,9 +139,6 @@ jobs:
           echo "commit: ${{ github.sha }}"
           echo "run: ${{ github.run_id }}"
           echo
-          echo "===== DIAG ====="
-          grep -E "^DIAG" /tmp/gradle-build.log || true
-          echo
           echo "===== javac errors (all, deduplicated) ====="
           grep -E "\.java:[0-9]+: (error|warning):" /tmp/gradle-build.log | sort -u || true
           echo
@@ -167,5 +163,5 @@ jobs:
         gh release delete latest-build --yes --cleanup-tag 2>/dev/null || true
         cp TMessagesProj_App/build/outputs/apk/afat/debug/*.apk /tmp/Hellegram-APK.apk
         gh release create latest-build /tmp/Hellegram-APK.apk \
-          --title "Hellegram — جدیدترین بیلد" \
+          --title "Hellegram 13.4.0 Build" \
           --notes "Build from commit \`${{ github.sha }}\`"
