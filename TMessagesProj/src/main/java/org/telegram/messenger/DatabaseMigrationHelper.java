@@ -1718,6 +1718,13 @@ public class DatabaseMigrationHelper {
             database.executeFast("PRAGMA user_version = 181").stepThis().dispose();
             version = 181;
         }
+        if (version == 181) {
+            // Rollback build: accept and complete the 182 schema introduced by 13.4.0 so a database
+            // already migrated by the newer build doesn't have to be rebuilt (which would log out).
+            database.executeFast("CREATE TABLE IF NOT EXISTS onchain_offer_intents(slug TEXT, amount INTEGER, duration INTEGER, random_id INTEGER, used_at INTEGER, PRIMARY KEY(slug, amount, duration));").stepThis().dispose();
+            database.executeFast("PRAGMA user_version = 182").stepThis().dispose();
+            version = 182;
+        }
 
         return version;
     }

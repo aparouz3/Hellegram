@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 300
 
     steps:
     - name: Checkout
@@ -77,6 +77,10 @@ jobs:
         sudo rm -rf /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/node /opt/hostedtoolcache/Python 2>/dev/null || true
         # Keep the platforms/NDK/CMake that setup-android just installed for this build.
         sudo rm -rf /usr/local/lib/android/sdk/build-tools/34.0.0 /usr/local/lib/android/sdk/build-tools/33.0.* 2>/dev/null || true
+        # The ubuntu-24.04 runner image ships a broken/incomplete preinstalled NDK 28.x
+        # (no source.properties). AGP's NdkLocator auto-picks it over setup-android's 27.2,
+        # failing with CXX1101. Remove it so AGP uses the 27.2.12479018 NDK we installed.
+        sudo rm -rf /usr/local/lib/android/sdk/ndk/28* 2>/dev/null || true
         sudo rm -rf /usr/share/swift /usr/share/miniconda /usr/share/rust /opt/az 2>/dev/null || true
         # 2b. The 12.10.x NDK object files are much larger; trim intermediate artifacts
         sudo rm -rf /home/runner/work/Hellegram/Hellegram/TMessagesProj/build/intermediates/cxx/Debug/*/obj/x86 /home/runner/work/Hellegram/Hellegram/TMessagesProj/build/intermediates/cxx/Debug/*/obj/x86_64 2>/dev/null || true || true
@@ -95,10 +99,28 @@ jobs:
         free -h
 
     - name: Build Debug APK
-      run: ./gradlew :TMessagesProj_App:assembleAfatDebug --no-daemon --stacktrace --max-workers=4
+      run: |
+        set +e
+        attempt=1
+        while true; do
+          ./gradlew :TMessagesProj_App:assembleAfatDebug --no-daemon --stacktrace --max-workers=4 \
+            --init-script ci/init-repos.gradle \
+            -Dorg.gradle.internal.repository.max.retries=10 \
+            -Dorg.gradle.internal.repository.initial.backoff=5000 2>&1 | tee /tmp/gradle-build.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+          if [ "$attempt" -ge 3 ] || ! grep -qE "status code 429|Could not resolve all|Repository .* is disabled|Could not GET '" /tmp/gradle-build.log; then
+            exit "$status"
+          fi
+          attempt=$((attempt + 1))
+          echo "Transient repository failure; retrying in 90s (attempt $attempt/3)"
+          sleep 90
+        done
       env:
-        APP_VERSION_CODE: 7371
-        APP_VERSION_NAME: 13.4.0-no-logs
+        APP_VERSION_CODE: 7372
+        APP_VERSION_NAME: 13.2.1-rollback
         APP_PACKAGE: org.telegram.messenger
         IS_PRIVATE: false
         RELEASE_KEY_PASSWORD: android
@@ -107,12 +129,39 @@ jobs:
         CMAKE_BUILD_PARALLEL_LEVEL: '4'
         USE_CCACHE: '1'
 
-    - name: Publish Release (latest-build)
+    - name: Publish failure log (readable without auth)
+      if: failure()
+      run: |
+        if [ ! -f /tmp/gradle-build.log ]; then
+          exit 0
+        fi
+        {
+          echo "commit: ${{ github.sha }}"
+          echo "run: ${{ github.run_id }}"
+          echo
+          echo "===== javac errors (all, deduplicated) ====="
+          grep -E "\.java:[0-9]+: (error|warning):" /tmp/gradle-build.log | sort -u || true
+          echo
+          echo "===== What went wrong / causes ====="
+          grep -A40 -E "What went wrong|FAILURE:" /tmp/gradle-build.log | head -n 400 || true
+          echo
+          echo "===== last 500 lines ====="
+          tail -n 500 /tmp/gradle-build.log
+        } > ci-last-failure.log
+        echo "error lines: $(grep -cE '\.java:[0-9]+: error:' /tmp/gradle-build.log || true)"
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git checkout -B ci-logs
+        git add -f ci-last-failure.log
+        git commit -m "CI failure log for ${{ github.sha }}"
+        git push --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-logs
+
+    - name: Publish Release (rollback-13.2.1)
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        gh release delete latest-build --yes --cleanup-tag 2>/dev/null || true
-        cp TMessagesProj_App/build/outputs/apk/afat/debug/*.apk /tmp/Hellegram-APK.apk
-        gh release create latest-build /tmp/Hellegram-APK.apk \
-          --title "Hellegram — جدیدترین بیلد" \
-          --notes "Build from commit \`${{ github.sha }}\`"
+        gh release delete rollback-13.2.1 --yes --cleanup-tag 2>/dev/null || true
+        cp TMessagesProj_App/build/outputs/apk/afat/debug/*.apk /tmp/Hellegram-13.2.1-rollback.apk
+        gh release create rollback-13.2.1 /tmp/Hellegram-13.2.1-rollback.apk \
+          --title "Hellegram 13.2.1 (previous working build)" \
+          --notes "Rollback build from commit \`${{ github.sha }}\`. Version code is higher than 13.4.0 so it can be installed over the broken build without uninstalling."

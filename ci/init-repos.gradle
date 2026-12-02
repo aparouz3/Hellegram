@@ -1,0 +1,33 @@
+// Hellegram CI: Maven Central is frequently rate-limited (HTTP 429) from
+// GitHub-hosted runners, which breaks plugin resolution before any code is
+// compiled. This init script adds Google's official Maven Central mirror
+// ahead of the default repositories for the settings of the root build and
+// of included builds (e.g. build-logic-settings).
+//
+// Usage: ./gradlew ... --init-script ci/init-repos.gradle
+
+def MIRROR = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+gradle.settingsEvaluated { settings ->
+    try {
+        settings.pluginManagement.repositories {
+            maven { url MIRROR; name "HellegramMavenCentralMirror" }
+            gradlePluginPortal()
+            google()
+        }
+    } catch (Throwable ignored) {
+        // Settings already finalized; the Gradle-level retries still apply.
+    }
+    try {
+        settings.dependencyResolutionManagement.repositories {
+            maven { url MIRROR; name "HellegramMavenCentralMirror" }
+            google()
+            mavenCentral()
+            maven {
+                name = "TarsosDSP repository"
+                url = "https://mvn.0110.be/releases"
+            }
+        }
+    } catch (Throwable ignored) {
+    }
+}

@@ -118,7 +118,7 @@ public class MessagesStorage extends BaseController {
         }
     }
 
-    public final static int LAST_DB_VERSION = 181;
+    public final static int LAST_DB_VERSION = 182;
     private boolean databaseMigrationInProgress;
     public boolean showClearDatabaseAlert;
 
@@ -377,9 +377,6 @@ public class MessagesStorage extends BaseController {
                     try {
                         updateDbToLastVersion(version);
                     } catch (Exception e) {
-                        if (BuildVars.DEBUG_PRIVATE_VERSION) {
-                            throw e;
-                        }
                         FileLog.e(e);
                         throw new RuntimeException("malformed");
                     }
@@ -778,6 +775,8 @@ public class MessagesStorage extends BaseController {
         database.executeFast("CREATE TABLE widget_state(uid INTEGER, mid INTEGER, local TEXT, PRIMARY KEY(uid, mid));").stepThis().dispose();
         database.executeFast("CREATE TABLE widget_heights(uid INTEGER, mid INTEGER, width INTEGER, height INTEGER, date INTEGER, anchor INTEGER default 0, PRIMARY KEY(uid, mid, width));").stepThis().dispose();
 
+        database.executeFast("CREATE TABLE onchain_offer_intents(slug TEXT, amount INTEGER, duration INTEGER, random_id INTEGER, used_at INTEGER, PRIMARY KEY(slug, amount, duration));").stepThis().dispose();
+
         database.executeFast("PRAGMA user_version = " + MessagesStorage.LAST_DB_VERSION).stepThis().dispose();
 
     }
@@ -793,14 +792,16 @@ public class MessagesStorage extends BaseController {
         });
 
         int version = currentVersion;
-        FileLog.d("MessagesStorage start db migration from " + version + " to " + LAST_DB_VERSION);
-        version = DatabaseMigrationHelper.migrate(MessagesStorage.this, version);
-
-        FileLog.d("MessagesStorage db migration finished to varsion " + version);
-        AndroidUtilities.runOnUIThread(() -> {
-            databaseMigrationInProgress = false;
-            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.onDatabaseMigration, false);
-        });
+        try {
+            FileLog.d("MessagesStorage start db migration from " + version + " to " + LAST_DB_VERSION);
+            version = DatabaseMigrationHelper.migrate(MessagesStorage.this, version);
+            FileLog.d("MessagesStorage db migration finished to varsion " + version);
+        } finally {
+            AndroidUtilities.runOnUIThread(() -> {
+                databaseMigrationInProgress = false;
+                NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.onDatabaseMigration, false);
+            });
+        }
     }
 
     private void cleanupInternal(boolean deleteFiles) {
