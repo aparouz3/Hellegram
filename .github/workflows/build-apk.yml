@@ -135,8 +135,16 @@ jobs:
           echo "commit: ${{ github.sha }}"
           echo "run: ${{ github.run_id }}"
           echo
-          tail -n 3000 /tmp/gradle-build.log
+          echo "===== javac errors (all, deduplicated) ====="
+          grep -E "\.java:[0-9]+: (error|warning):" /tmp/gradle-build.log | sort -u || true
+          echo
+          echo "===== What went wrong / causes ====="
+          grep -A40 -E "What went wrong|FAILURE:" /tmp/gradle-build.log | head -n 400 || true
+          echo
+          echo "===== last 500 lines ====="
+          tail -n 500 /tmp/gradle-build.log
         } > ci-last-failure.log
+        echo "error lines: $(grep -cE '\.java:[0-9]+: error:' /tmp/gradle-build.log || true)"
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         git checkout -B ci-logs
