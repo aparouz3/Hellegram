@@ -193,6 +193,7 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.SvgHelper;
 import org.telegram.messenger.Timer;
 import org.telegram.messenger.TranslateController;
+import org.telegram.messenger.UrlDownloadHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
@@ -45952,6 +45953,34 @@ public class ChatActivity extends BaseFragment implements
                         }
                     });
                 }
+            });
+        }
+
+        if (!isHashtag && !isMail && UrlDownloadHelper.isSupportedUrl(str)) {
+            options.add(R.drawable.msg_download, getString(R.string.SaveToDownloads), () -> {
+                final String downloadUrl = UrlDownloadHelper.findUrl(str);
+                if (downloadUrl == null) {
+                    return;
+                }
+                UrlDownloadHelper.download(getContext(), downloadUrl, new UrlDownloadHelper.Callback() {
+                    @Override
+                    public void onDone(File file) {
+                        AndroidUtilities.runOnUIThread(() -> MediaController.saveFile(file.getAbsolutePath(), ChatActivity.this.getContext(), 2, file.getName(), null, uri -> {
+                            if (BulletinFactory.canShowBulletin(ChatActivity.this)) {
+                                BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.ic_download, getString(R.string.SaveToDownloads)).show();
+                            }
+                        }));
+                    }
+
+                    @Override
+                    public void onError(Exception e) {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (BulletinFactory.canShowBulletin(ChatActivity.this)) {
+                                BulletinFactory.of(ChatActivity.this).createErrorBulletin(LocaleController.getString(R.string.ErrorOccurred)).show();
+                            }
+                        });
+                    }
+                });
             });
         }
 
