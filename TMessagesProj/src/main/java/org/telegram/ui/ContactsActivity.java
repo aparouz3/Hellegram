@@ -738,7 +738,7 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
             @Override
             public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
                 if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
-                    if (searching && searchWas || searchField.editText.isFocused()) {
+                    if (searching && searchWas) {
                         AndroidUtilities.hideKeyboard(getParentActivity().getCurrentFocus());
                     }
                     scrollingManually = true;
