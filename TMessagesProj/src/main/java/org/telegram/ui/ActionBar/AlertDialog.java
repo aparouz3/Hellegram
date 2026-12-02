@@ -1750,14 +1750,6 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         topBackgroundColorKey = -1;
     }
 
-    public void setTopAnimation(int resId, int backgroundColor) {
-        setTopAnimation(resId, 94, backgroundColor);
-    }
-    public void setTopAnimation(int resId, int size, int backgroundColor) {
-        topAnimationId = resId;
-        topAnimationSize = size;
-        topBackgroundColor = backgroundColor;
-    }
 
     public void setTopHeight(int value) {
         topHeight = value;

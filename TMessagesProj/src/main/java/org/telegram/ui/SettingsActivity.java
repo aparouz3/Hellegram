@@ -234,7 +234,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         return true;
     }
 
-    private boolean ignoreClearViews;
     @Override
     public View createView(Context context) {
         setHasOwnBackground(true);

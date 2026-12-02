@@ -47,7 +47,6 @@ public class FeaturedStickerSetInfoCell extends FrameLayout implements Theme.Col
 
     private boolean canAddRemove;
 
-    private boolean canAddRemove;
 
     private TextView nameTextView;
     private TextView infoTextView;

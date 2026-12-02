@@ -394,23 +394,6 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         }
     }
 
-    private CharSequence valueText;
-
-    public void setText(CharSequence text, boolean divider) {
-        imageLeft = getDefaultImageLeft();
-        textView.setText(text);
-        textView.setRightDrawable(null);
-        valueTextView.setText(valueText = null, false);
-        imageView.setVisibility(GONE);
-        valueTextView.setVisibility(GONE);
-        valueSpoilersTextView.setVisibility(GONE);
-        valueImageView.setVisibility(GONE);
-        needDivider = divider;
-        setWillNotDraw(!needDivider);
-        if (emojiDrawable != null) {
-            emojiDrawable.set((Drawable) null, false);
-        }
-    }
 
     public void setLockLevel(boolean plus, int level) {
         if (level <= 0) {

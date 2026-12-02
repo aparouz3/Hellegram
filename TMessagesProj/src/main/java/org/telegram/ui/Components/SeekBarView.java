@@ -73,7 +73,6 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
 
     private final SeekBarAccessibilityDelegate seekBarAccessibilityDelegate;
 
-    private final SeekBarAccessibilityDelegate seekBarAccessibilityDelegate;
 
     private Paint innerPaint1;
     private Paint outerPaint1;

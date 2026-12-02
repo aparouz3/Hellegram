@@ -659,11 +659,6 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             invalidate();
         }
 
-        float startY;
-        boolean isMoving;
-        long startTime;
-        float visibilityAlpha;
-        float viewAlpha = 1f;
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {

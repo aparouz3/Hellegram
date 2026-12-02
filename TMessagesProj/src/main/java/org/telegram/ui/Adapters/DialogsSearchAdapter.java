@@ -942,24 +942,6 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         });
     }
 
-    public void removeRecentSearch(long did) {
-        RecentSearchObject object = recentSearchObjectsById.get(did);
-        if (object == null) {
-            return;
-        }
-        recentSearchObjectsById.remove(did);
-        recentSearchObjects.remove(object);
-        filtered2RecentSearchObjects.remove(object);
-        filteredRecentSearchObjects.remove(object);
-        notifyDataSetChanged();
-        MessagesStorage.getInstance(currentAccount).getStorageQueue().postRunnable(() -> {
-            try {
-                MessagesStorage.getInstance(currentAccount).getDatabase().executeFast("DELETE FROM search_recent WHERE did = " + did).stepThis().dispose();
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
-        });
-    }
 
     public void addHashtagsFromMessage(CharSequence message) {
         searchAdapterHelper.addHashtagsFromMessage(message);

@@ -956,7 +956,6 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
             colors.add(Theme.key_chat_inReplyLine);
         }
 
-        private final Paint blackPaint = new Paint();
 
         private Runnable attachRunnable;
         private int startedTrackingPointerId;

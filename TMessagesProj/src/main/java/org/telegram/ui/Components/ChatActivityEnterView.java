@@ -1495,13 +1495,6 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
         }
 
-        public void playDeleteAnimation() {
-            playing = true;
-            drawable.setProgress(0);
-            if (attachedToWindow) {
-                drawable.start();
-            }
-        }
     }
 
     private Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);

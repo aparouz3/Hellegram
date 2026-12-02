@@ -271,7 +271,6 @@ public class SharedConfig {
 
     public static String storageCacheDir;
 
-    public static String storageCacheDir;
 
     private static String passportConfigJson = "";
     private static HashMap<String, String> passportConfigMap;
