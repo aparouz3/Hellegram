@@ -728,6 +728,10 @@ public class ConnectionsManager extends BaseController {
             }
         } catch (Throwable ignore) {
 
+        }
+        if (installer == null) {
+            installer = "";
+        }
         native_init(currentAccount, version, layer, apiId, deviceModel, systemVersion, appVersion, langCode, systemLangCode, configPath, logPath, regId, cFingerprint, installer, packageId, timezoneOffset, userId, userPremium, enablePushConnection, ApplicationLoader.isNetworkOnline(), ApplicationLoader.getCurrentNetworkType(), SharedConfig.measureDevicePerformanceClass());
         checkConnection();
     }

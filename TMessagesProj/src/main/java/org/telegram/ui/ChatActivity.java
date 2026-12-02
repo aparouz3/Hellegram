@@ -773,8 +773,6 @@ public class ChatActivity extends BaseFragment implements
 
     private Runnable checkPaddingsRunnable;
 
-    private Runnable checkPaddingsRunnable;
-
     private boolean wasManualScroll;
     private boolean fixPaddingsInLayout;
     private boolean globalIgnoreLayout;
@@ -4171,95 +4169,6 @@ public class ChatActivity extends BaseFragment implements
                     if (chatActivityEnterView != null && chatActivityEnterView.getEditField() != null) {
                         chatActivityEnterView.getEditField().setAllowDrawCursor(false);
                     }
-                } else if (id == change_colors) {
-                    showChatThemeBottomSheet();
-                } else if (id == topic_close) {
-                    if (forumTopic == null)
-                        return;
-                    getMessagesController().getTopicsController().toggleCloseTopic(currentChat.id, forumTopic.id, forumTopic.closed = true);
-                    updateTopicButtons();
-                    updateBottomOverlay();
-                    updateTopPanel(true);
-                } else if (id == open_forum) {
-                    TopicsFragment.prepareToSwitchAnimation(ChatActivity.this);
-//                    Bundle bundle = new Bundle();
-//                    bundle.putLong("chat_id", -dialog_id);
-//                    presentFragment(new TopicsFragment(bundle));
-                } else if (id == copy_business_link) {
-                    AndroidUtilities.addToClipboard(businessLink.link);
-                    BulletinFactory.of(LaunchActivity.getLastFragment()).createCopyLinkBulletin().show();
-                } else if (id == share_business_link) {
-                    Runnable shareTask = () -> {
-                        Intent intent = new Intent(getContext(), LaunchActivity.class);
-                        intent.setAction(Intent.ACTION_SEND);
-                        intent.setType("text/plain");
-                        intent.putExtra(Intent.EXTRA_TEXT, businessLink.link);
-                        startActivityForResult(intent, 500);
-                    };
-                    if (chatActivityEnterView.businessLinkHasChanges()) {
-                        showBusinessLinksDiscardAlert(shareTask);
-                    } else {
-                        shareTask.run();
-                    }
-                } else if (id == rename_business_link) {
-                    BusinessLinksActivity.openRenameAlert(getContext(), currentAccount, businessLink, resourceProvider, false);
-                } else if (id == delete_business_link) {
-                    AlertDialog dialog = new AlertDialog.Builder(getContext(), getResourceProvider())
-                            .setTitle(getString(R.string.BusinessLinksDeleteTitle))
-                            .setMessage(getString(R.string.BusinessLinksDeleteMessage))
-                            .setPositiveButton(getString(R.string.Remove), (di, w) -> {
-                                finishFragment();
-                                getNotificationCenter().postNotificationName(NotificationCenter.needDeleteBusinessLink, businessLink);
-                            })
-                            .setNegativeButton(getString(R.string.Cancel), null)
-                            .create();
-                    showDialog(dialog);
-                    TextView button = (TextView) dialog.getButton(DialogInterface.BUTTON_POSITIVE);
-                    if (button != null) {
-                        button.setTextColor(getThemedColor(Theme.key_text_RedBold));
-                    }
-                } else if (id == chat_menu_topic_create) {
-                    presentFragment(TopicCreateFragment.create(-dialog_id, 0).setOpenInChatActivity(ChatActivity.this));
-                } else if (id == 889) {
-                    sendDebugRichMessage();
-                }
-            }
-        });
-        View backButton = actionBar.getBackButton();
-        backButton.setOnTouchListener(new LongPressListenerWithMovingGesture() {
-            @Override
-            public void onLongPress() {
-                scrimPopupWindow = BackButtonMenu.show(ChatActivity.this, backButton, dialog_id, getTopicId(), themeDelegate);
-                if (scrimPopupWindow != null) {
-                    setSubmenu(scrimPopupWindow);
-                    scrimPopupWindow.setOnDismissListener(() -> {
-                        setSubmenu(null);
-                        scrimPopupWindow = null;
-                        menuDeleteItem = null;
-                        scrimPopupWindowItems = null;
-                        chatLayoutManager.setCanScrollVertically(true);
-                        if (scrimPopupWindowHideDimOnDismiss) {
-                            dimBehindView(false);
-                        } else {
-                            scrimPopupWindowHideDimOnDismiss = true;
-                        }
-                        if (chatActivityEnterView != null && chatActivityEnterView.getEditField() != null) {
-                            chatActivityEnterView.getEditField().setAllowDrawCursor(true);
-                        }
-                    });
-                    chatListView.stopScroll();
-                    chatLayoutManager.setCanScrollVertically(false);
-                    dimBehindView(backButton, 0.3f);
-                    hideHints(false);
-                    if (topUndoView != null) {
-                        topUndoView.hide(true, 1);
-                    }
-                    if (undoView != null) {
-                        undoView.hide(true, 1);
-                    }
-                    if (chatActivityEnterView != null && chatActivityEnterView.getEditField() != null) {
-                        chatActivityEnterView.getEditField().setAllowDrawCursor(false);
-                    }
                 }
             }
         });
@@ -7201,23 +7110,6 @@ public class ChatActivity extends BaseFragment implements
 
         chatActivityFadeView = new ChatActivityFadeView(context);
         chatActivityFadeView.setResourcesProvider(themeDelegate);
-        chatActivityFadeView.setup(navbarContentDrawableFactory);
-        chatActivityFadeView.setFadeHeightTop(dp(48));
-        chatActivityFadeView.setFadeHeightBottom(dp(48));
-        contentView.addView(chatActivityFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-
-        if (getDialogId() != getUserConfig().getClientUserId()) {
-            selectionReactionsOverlay = new ChatSelectionReactionMenuOverlay(this, context);
-            contentView.addView(selectionReactionsOverlay, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        }
-
-        animatingImageView = new ClippingImageView(context);
-        animatingImageView.setVisibility(View.GONE);
-        contentView.addView(animatingImageView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-
-        contentView.addView(chatListView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-
-        chatActivityFadeView = new ChatActivityFadeView(context);
         chatActivityFadeView.setup(navbarContentDrawableFactory);
         chatActivityFadeView.setFadeHeightTop(dp(48));
         chatActivityFadeView.setFadeHeightBottom(dp(48));
@@ -11484,138 +11376,6 @@ public class ChatActivity extends BaseFragment implements
                         }
                     }
 
-                    if (document == null) {
-                        return;
-                    }
-
-                    BulletinFactory.of(ChatActivity.this).createMessagesTaggedBulletin(messagesCount, document, null).show(true);
-                }
-            }
-        });
-        tagSelector.setTop(true);
-        tagSelector.setClipChildren(false);
-        tagSelector.setClipToPadding(false);
-        tagSelector.setVisibility(View.VISIBLE);
-        tagSelector.setHint(LocaleController.getString(tagSelector.getSelectedReactions().isEmpty() ? R.string.SavedTagReactionsSelectedAddHint : R.string.SavedTagReactionsSelectedEditHint));
-        contentView.addView(tagSelector, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 92.5f, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 0, 0, 0));
-        tagSelector.setMessage(null, null, true);
-        tagSelector.setTranslationY(-dp(12));
-        tagSelector.setScaleY(.4f);
-        tagSelector.setScaleX(.4f);
-        tagSelector.animate().scaleY(1f).scaleX(1f).translationY(0).setDuration(420).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).start();
-        updateSelectedMessageReactions();
-        tagSelector.setTranslationY(contentPanTranslation + (actionBarSearchTags != null ? actionBarSearchTags.getCurrentHeight() : 0));
-    }
-
-    private void createSearchContainer() {
-        if (searchContainer != null || getContext() == null) {
-            return;
-        }
-
-        searchContainer = new FrameLayout(getContext()) {
-
-            @Override
-            protected void measureChildWithMargins(View child, int parentWidthMeasureSpec, int widthUsed, int parentHeightMeasureSpec, int heightUsed) {
-                if (child == searchCountText) {
-                    int leftMargin = 18;
-                    if (searchCalendarButton != null && searchCalendarButton.getVisibility() != GONE) {
-                        leftMargin += 48;
-                    }
-                    if (searchUserButton != null && searchUserButton.getVisibility() != GONE) {
-                        leftMargin += 48;
-                    }
-                    ((MarginLayoutParams) child.getLayoutParams()).leftMargin = AndroidUtilities.dp(leftMargin);
-                }
-                super.measureChildWithMargins(child, parentWidthMeasureSpec, widthUsed, parentHeightMeasureSpec, heightUsed);
-            }
-        };
-        searchContainer.setClickable(false);
-        searchContainer.setWillNotDraw(false);
-        bottomViewsVisibilityController.setViewVisible(MESSAGE_SEARCH_CONTAINER, false, false);
-        searchContainer.setClipToPadding(false);
-
-        searchCountText = new AnimatedTextView(getContext(), true, true, true);
-        searchCountText.setAnimationProperties(.25f, 0, 280, CubicBezierInterpolator.EASE_OUT_QUINT);
-//        searchCountText.setScaleProperty(.5f);
-        searchCountText.setTextSize(dp(15));
-        searchCountText.setTypeface(AndroidUtilities.bold());
-        searchCountText.setTextColor(getThemedColor(Theme.key_chat_searchPanelText));
-        searchCountText.setGravity(Gravity.LEFT);
-        searchContainer.addView(searchCountText, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 30, Gravity.CENTER_VERTICAL, 0, -1, 97.33f, 0));
-        chatInputBubbleContainer.addView(searchContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, searchContainerHeight, Gravity.BOTTOM, 7, 0, 7, 0));
-
-        searchExpandList = new AnimatedTextView(getContext(), true, false, true);
-        searchExpandList.setAnimationProperties(0, 0, 420, CubicBezierInterpolator.EASE_OUT_QUINT);
-        searchExpandList.setScaleProperty(.7f);
-        searchExpandList.setTextSize(dp(15));
-        searchExpandList.setGravity(Gravity.RIGHT);
-        searchExpandList.setTypeface(AndroidUtilities.bold());
-        searchExpandList.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueText2));
-        searchExpandList.setText(LocaleController.getString(isMessagesSearchListVisible() ? R.string.SearchAsChat : R.string.SearchAsList));
-        searchExpandList.adaptWidth = false;
-        searchExpandList.setPadding(dp(15.33f), 0, dp(15.33f), 0);
-        searchExpandList.setOnClickListener(v -> {
-            toggleMesagesSearchListView();
-        });
-        searchExpandList.setAlpha(0.5f);
-        searchExpandList.setClickable(false);
-        searchContainer.addView(searchExpandList, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.RIGHT | Gravity.FILL_VERTICAL));
-
-        searchOtherButton = new AnimatedTextView(getContext(), true, true, true);
-        searchOtherButton.setGravity(Gravity.CENTER);
-        searchOtherButton.setTypeface(AndroidUtilities.bold());
-        searchOtherButton.setTextColor(getThemedColor(Theme.key_chat_fieldOverlayText));
-        searchOtherButton.setTextSize(AndroidUtilities.dp(15));
-        searchOtherButton.setBackground(Theme.createSelectorWithBackgroundDrawable(getThemedColor(Theme.key_windowBackgroundWhite), Theme.blendOver(getThemedColor(Theme.key_windowBackgroundWhite), getThemedColor(Theme.key_listSelector))));
-        searchOtherButton.setText(LocaleController.getString(chatAdapter.isFiltered ? R.string.SavedTagHideOtherMessages : R.string.SavedTagShowOtherMessages));
-        searchOtherButton.setOnClickListener(v -> {
-            setFilterMessages(!chatAdapter.isFiltered);
-        });
-        searchOtherButton.setVisibility(View.GONE);
-        searchOtherButton.setAlpha(0f);
-        searchContainer.addView(searchOtherButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
-
-        if (currentChat != null && (!ChatObject.isChannel(currentChat) || currentChat.megagroup) && chatMode != MODE_SEARCH && !ChatObject.isMonoForum(currentChat)) {
-            searchUserButton = new ImageView(getContext());
-            searchUserButton.setScaleType(ImageView.ScaleType.CENTER);
-            searchUserButton.setImageResource(R.drawable.msg_usersearch);
-            searchUserButton.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_chat_searchPanelIcons), PorterDuff.Mode.MULTIPLY));
-            searchUserButton.setBackgroundDrawable(Theme.createSelectorDrawable(getThemedColor(Theme.key_actionBarActionModeDefaultSelector), 1));
-            searchContainer.addView(searchUserButton, LayoutHelper.createFrame(44, 44, Gravity.LEFT | Gravity.TOP, 48, 0, 0, 0));
-            searchUserButton.setOnClickListener(view -> {
-                if (mentionContainer != null) {
-                    mentionContainer.setReversed(true);
-                    mentionContainer.getAdapter().setSearchingMentions(true);
-                    checkUi_botMenuPosition();
-                }
-                searchCalendarButton.setVisibility(View.GONE);
-                searchUserButton.setVisibility(View.GONE);
-                searchingForUser = true;
-                searchingUserMessages = null;
-                searchingChatMessages = null;
-                searchItem.setSearchFieldHint(LocaleController.getString(R.string.SearchMembers));
-                searchItem.setSearchFieldCaption(LocaleController.getString(R.string.SearchFrom));
-                AndroidUtilities.showKeyboard(searchItem.getSearchField());
-                searchItem.clearSearchText();
-            });
-            searchUserButton.setContentDescription(LocaleController.getString(R.string.AccDescrSearchByUser));
-        }
-
-        if (chatMode != MODE_SEARCH) {
-            searchCalendarButton = new ImageView(getContext());
-            searchCalendarButton.setScaleType(ImageView.ScaleType.CENTER);
-            searchCalendarButton.setImageResource(R.drawable.msg_calendar);
-            searchCalendarButton.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_chat_searchPanelIcons), PorterDuff.Mode.MULTIPLY));
-            searchCalendarButton.setBackgroundDrawable(Theme.createSelectorDrawable(getThemedColor(Theme.key_actionBarActionModeDefaultSelector), 1));
-            searchContainer.addView(searchCalendarButton, LayoutHelper.createFrame(44, 44, Gravity.LEFT | Gravity.TOP, 2.66f, 0, 0, 0));
-            searchCalendarButton.setOnClickListener(view -> {
-                if (getParentActivity() == null) {
-                    return;
-                }
-                if (searchItem != null) {
-                    AndroidUtilities.hideKeyboard(searchItem.getSearchField());
-                }
-                showDialog(AlertsCreator.createCalendarPickerDialog(getParentActivity(), 1375315200000L, new MessagesStorage.IntCallback() {
                     @Override
                     public void onFrame(long durationMs) {
                         if (chatActivityEnterView != null) {
@@ -48681,78 +48441,6 @@ public class ChatActivity extends BaseFragment implements
                 }
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec);
             }
-            if (chatListView != null) {
-                int count = chatListView.getChildCount();
-                for (int a = 0; a < count; a++) {
-                    View child = chatListView.getChildAt(a);
-                    if (child instanceof ChatMessageCell) {
-                        ((ChatMessageCell) child).createSelectorDrawable(0);
-                    } else if (child instanceof ChatActionCell) {
-                        ((ChatActionCell) child).setInvalidateColors(true);
-                    }
-                }
-            }
-            if (messagesSearchListView != null) {
-                int count = messagesSearchListView.getChildCount();
-                for (int a = 0; a < count; a++) {
-                    View child = messagesSearchListView.getChildAt(a);
-                    if (child instanceof DialogCell) {
-                        ((DialogCell) child).update(0);
-                    }
-                }
-            }
-            if (scrimPopupWindowItems != null) {
-                for (int a = 0; a < scrimPopupWindowItems.length; a++) {
-                    scrimPopupWindowItems[a].setColors(getThemedColor(Theme.key_actionBarDefaultSubmenuItem), getThemedColor(Theme.key_actionBarDefaultSubmenuItemIcon));
-                    scrimPopupWindowItems[a].setSelectorColor(getThemedColor(Theme.key_dialogButtonSelector));
-                }
-            }
-            if (scrimPopupWindow != null) {
-                final View contentView = scrimPopupWindow.getContentView();
-                contentView.setBackgroundColor(getThemedColor(Theme.key_actionBarDefaultSubmenuBackground));
-                contentView.invalidate();
-            }
-            if (pinnedLineView != null) {
-                pinnedLineView.updateColors();
-            }
-            if (chatActivityEnterTopView != null && chatActivityEnterTopView.getEditView() != null) {
-                chatActivityEnterTopView.getEditView().updateColors();
-            }
-            if (headerItem != null) {
-                headerItem.updateColor();
-            }
-            if (fragmentContextView != null) {
-                fragmentContextView.updateColors();
-            }
-            if (avatarContainer != null) {
-                avatarContainer.updateColors();
-            }
-            if (contentView != null) {
-                contentView.invalidateBlurredViews();
-                contentView.invalidateBackground();
-            }
-            if (topPanelLayout != null) {
-                topPanelLayout.updateColors();
-            }
-            if (suggestEmojiPanel != null) {
-                suggestEmojiPanel.updateColors();
-            }
-            if (avatarContainer != null && avatarContainer.getTimeItem() != null) {
-                avatarContainer.getTimeItem().invalidate();
-            }
-            if (chatInputViewsContainer != null) {
-                chatInputViewsContainer.updateColors();
-            }
-            if (sideControlsButtonsLayout != null) {
-                sideControlsButtonsLayout.updateColors();
-            }
-            if (bottomChannelButtonsLayout != null) {
-                bottomChannelButtonsLayout.updateColors();
-            }
-            for (BlurredBackgroundDrawable d : glassAttachedDrawables) {
-                d.updateColors();
-            }
-            invalidateAllGlassAttachedViews();
         };
         infoText.setMaxLines(3);
         infoText.setGravity(Gravity.LEFT);
