@@ -77,6 +77,10 @@ jobs:
         sudo rm -rf /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/node /opt/hostedtoolcache/Python 2>/dev/null || true
         # Keep the platforms/NDK/CMake that setup-android just installed for this build.
         sudo rm -rf /usr/local/lib/android/sdk/build-tools/34.0.0 /usr/local/lib/android/sdk/build-tools/33.0.* 2>/dev/null || true
+        # The ubuntu-24.04 runner image ships a broken/incomplete preinstalled NDK 28.x
+        # (no source.properties). AGP's NdkLocator auto-picks it over setup-android's 27.2,
+        # failing with CXX1101. Remove it so AGP uses the 27.2.12479018 NDK we installed.
+        sudo rm -rf /usr/local/lib/android/sdk/ndk/28* 2>/dev/null || true
         sudo rm -rf /usr/share/swift /usr/share/miniconda /usr/share/rust /opt/az 2>/dev/null || true
         # 2b. The 12.10.x NDK object files are much larger; trim intermediate artifacts
         sudo rm -rf /home/runner/work/Hellegram/Hellegram/TMessagesProj/build/intermediates/cxx/Debug/*/obj/x86 /home/runner/work/Hellegram/Hellegram/TMessagesProj/build/intermediates/cxx/Debug/*/obj/x86_64 2>/dev/null || true || true
