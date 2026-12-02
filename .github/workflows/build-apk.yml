@@ -119,8 +119,8 @@ jobs:
           sleep 90
         done
       env:
-        APP_VERSION_CODE: 7371
-        APP_VERSION_NAME: 13.4.0-no-logs
+        APP_VERSION_CODE: 7373
+        APP_VERSION_NAME: 13.4.0-fixed
         APP_PACKAGE: org.telegram.messenger
         IS_PRIVATE: false
         RELEASE_KEY_PASSWORD: android
@@ -163,5 +163,5 @@ jobs:
         gh release delete latest-build --yes --cleanup-tag 2>/dev/null || true
         cp TMessagesProj_App/build/outputs/apk/afat/debug/*.apk /tmp/Hellegram-APK.apk
         gh release create latest-build /tmp/Hellegram-APK.apk \
-          --title "Hellegram 13.4.0 Build" \
-          --notes "Build from commit \`${{ github.sha }}\`"
+          --title "Hellegram 13.4.0 (fixed build)" \
+          --notes "Build from commit \`${{ github.sha }}\` — database migration recovery, @mira voice-to-text and the router notification filter restored."

@@ -377,9 +377,6 @@ public class MessagesStorage extends BaseController {
                     try {
                         updateDbToLastVersion(version);
                     } catch (Exception e) {
-                        if (BuildVars.DEBUG_PRIVATE_VERSION) {
-                            throw e;
-                        }
                         FileLog.e(e);
                         throw new RuntimeException("malformed");
                     }
@@ -795,14 +792,16 @@ public class MessagesStorage extends BaseController {
         });
 
         int version = currentVersion;
-        FileLog.d("MessagesStorage start db migration from " + version + " to " + LAST_DB_VERSION);
-        version = DatabaseMigrationHelper.migrate(MessagesStorage.this, version);
-
-        FileLog.d("MessagesStorage db migration finished to varsion " + version);
-        AndroidUtilities.runOnUIThread(() -> {
-            databaseMigrationInProgress = false;
-            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.onDatabaseMigration, false);
-        });
+        try {
+            FileLog.d("MessagesStorage start db migration from " + version + " to " + LAST_DB_VERSION);
+            version = DatabaseMigrationHelper.migrate(MessagesStorage.this, version);
+            FileLog.d("MessagesStorage db migration finished to varsion " + version);
+        } finally {
+            AndroidUtilities.runOnUIThread(() -> {
+                databaseMigrationInProgress = false;
+                NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.onDatabaseMigration, false);
+            });
+        }
     }
 
     private void cleanupInternal(boolean deleteFiles) {

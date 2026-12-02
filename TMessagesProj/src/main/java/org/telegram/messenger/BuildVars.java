@@ -8,12 +8,21 @@
 
 package org.telegram.messenger;
 
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Log;
 
 import com.android.billingclient.api.ProductDetails;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 public class BuildVars {
@@ -52,11 +61,52 @@ public class BuildVars {
                 final Thread.UncaughtExceptionHandler pastHandler = Thread.getDefaultUncaughtExceptionHandler();
                 Thread.setDefaultUncaughtExceptionHandler((thread, exception) -> {
                     FileLog.fatal(exception, false);
+                    try {
+                        dumpCrashReport(thread, exception);
+                    } catch (Throwable ignore) {
+                    }
                     if (pastHandler != null) {
                         pastHandler.uncaughtException(thread, exception);
                     }
                 });
             }
+        }
+    }
+
+    /**
+     * Hellegram: the in-app log is unreachable when the app dies before the UI is up,
+     * so also drop the Java stack trace into Downloads/Hellegram, where any file
+     * manager can pick it up and the user can send it over.
+     */
+    private static void dumpCrashReport(Thread thread, Throwable exception) {
+        try {
+            String text = "time: " + System.currentTimeMillis() +
+                    "\nthread: " + (thread == null ? "?" : thread.getName()) +
+                    "\n\n" + Log.getStackTraceString(exception);
+            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+            String name = "hellogram-crash-" + System.currentTimeMillis() + ".txt";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Hellegram");
+                Uri uri = ApplicationLoader.applicationContext.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri != null) {
+                    OutputStream out = ApplicationLoader.applicationContext.getContentResolver().openOutputStream(uri);
+                    if (out != null) {
+                        out.write(bytes);
+                        out.close();
+                        return;
+                    }
+                }
+            }
+            File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (dir != null && (dir.exists() || dir.mkdirs())) {
+                FileOutputStream out = new FileOutputStream(new File(dir, name));
+                out.write(bytes);
+                out.close();
+            }
+        } catch (Throwable ignore) {
         }
     }
 
