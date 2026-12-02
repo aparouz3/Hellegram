@@ -366,19 +366,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private boolean navigateToPremiumBot;
     public Runnable navigateToPremiumGiftCallback;
 
-    private String loadingThemeFileName;
-    private String loadingThemeWallpaperName;
-    private TLRPC.TL_wallPaper loadingThemeWallpaper;
-    private Theme.ThemeInfo loadingThemeInfo;
-    private TLRPC.TL_theme loadingTheme;
-    private boolean loadingThemeAccent;
-    private AlertDialog loadingThemeProgressDialog;
-
-    private boolean isNavigationBarColorFrozen = false;
-
-    private boolean navigateToPremiumBot;
-    public Runnable navigateToPremiumGiftCallback;
-
     private Runnable lockRunnable;
 
     private List<Runnable> onUserLeaveHintListeners = new ArrayList<>();
@@ -7130,54 +7117,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, themeInfo, false, pos, -1, toDark, null);
         }
     }
-
-    @Override
-    public boolean onPictureInPictureRequested() {
-        pipActivityHandler.onPictureInPictureRequested();
-        return super.onPictureInPictureRequested();
-    }
-
-    @Override
-    public void setPictureInPictureParams(@NonNull PictureInPictureParams params) {
-        super.setPictureInPictureParams(params);
-        pipActivityHandler.setPictureInPictureParams(params);
-    }
-
-    @Override
-    public void onPictureInPictureUiStateChanged(@NonNull PictureInPictureUiState pipState) {
-        super.onPictureInPictureUiStateChanged(pipState);
-        pipActivityHandler.onPictureInPictureUiStateChanged(pipState);
-    }
-
-    @RequiresApi(api = Build.VERSION_CODES.O)
-    @Override
-    public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, @NonNull Configuration newConfig) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
-        pipActivityHandler.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
-
-        if (!isInPictureInPictureMode && !isStarted) {
-            if (RTMPStreamPipOverlay.isVisible()) {
-                RTMPStreamPipOverlay.dismiss();
-            }
-            if (LiveStoryPipOverlay.isVisible()) {
-                LiveStoryPipOverlay.dismiss();
-            }
-            if (PipVideoOverlay.isVisible()) {
-                PipVideoOverlay.dismiss();
-            }
-
-            GroupCallActivity.onLeaveClick(this, null, false, true);
-
-            if (PhotoViewer.getPipInstance() != null) {
-                PhotoViewer.getPipInstance().destroyPhotoViewer();
-            }
-            if (PhotoViewer.hasInstance()) {
-                PhotoViewer.getInstance().closePhoto(false, false); //destroyPhotoViewer();
-            }
-        }
-    }
-
-    private final int instanceId = System.identityHashCode(this);
 
     @Override
     protected void onDestroy() {

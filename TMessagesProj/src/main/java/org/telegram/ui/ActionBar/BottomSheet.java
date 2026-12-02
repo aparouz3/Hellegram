@@ -1512,40 +1512,6 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         }
     }
 
-    protected void processLegacyContainerInsets(WindowInsets insets) {
-        if (insets == null) {
-            return;
-        }
-
-        int newTopInset = insets.getSystemWindowInsetTop();
-        if ((newTopInset != 0 || AndroidUtilities.isInMultiwindow) && statusBarHeight != newTopInset) {
-            statusBarHeight = newTopInset;
-        }
-        lastInsets = insets;
-        container.requestLayout();
-        onInsetsChanged();
-    }
-
-    protected void onInsetsChanged() {
-
-    }
-
-    protected void mainContainerDispatchDraw(Canvas canvas) {
-
-    }
-
-    public void fixNavigationBar() {
-        fixNavigationBar(getThemedColor(Theme.key_windowBackgroundGray));
-    }
-
-    public void fixNavigationBar(int bgColor) {
-        drawNavigationBar = !occupyNavigationBar;
-        drawDoubleNavigationBar = true;
-        scrollNavBar = true;
-        navBarColorKey = -1;
-        setOverlayNavBarColor(navBarColor = bgColor);
-    }
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);

@@ -4646,39 +4646,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             audioRecorderV2StartRunnable = null;
             if (!audioRecorderV2Active) return;
             setBluetoothScoOn(true);
-
-    public void prepareResumedRecording(int currentAccount, MediaDataController.DraftVoice draft, long dialogId, MessageObject replyToMsg, MessageObject replyToTopMsg, TL_stories.StoryItem replyStory, int guid, SendMessageChatArguments sendMessageChatArguments, long monoForumPeerId, MessageSuggestionParams suggestionParams) {
-        manualRecording = false;
-        requestRecordAudioFocus(true);
-        recordQueue.cancelRunnable(recordStartRunnable);
-        recordQueue.postRunnable(() -> {
-            setBluetoothScoOn(true);
-            sendAfterDone = 0;
-            recordingAudio = new TLRPC.TL_document();
-            recordingGuid = guid;
-            recordingAudio.dc_id = Integer.MIN_VALUE;
-            recordingAudio.id = draft.id;
-            recordingAudio.user_id = UserConfig.getInstance(currentAccount).getClientUserId();
-            recordingAudio.mime_type = AudioRecordingSession.MIME_TYPE;
-            SharedConfig.saveConfig();
-
-            try {
-                audioRecorderV2Controller = new AudioRecorderV2Controller(
-                        ApplicationLoader.applicationContext,
-                        FileLoader.getDirectory(FileLoader.MEDIA_DIR_AUDIO),
-                        createAudioRecorderV2Listener()
-                );
-                if (!audioRecorderV2Controller.start()) {
-                    throw new IllegalStateException("Unable to start AudioRecorderV2");
-                }
-                if (BuildVars.LOGS_ENABLED) {
-                    FileLog.d("AudioRecorderV2 selected: account=" + currentAccount
-                            + ", dialog=" + dialogId
-                            + ", guid=" + guid);
-                }
-            } catch (Exception error) {
-                onAudioRecorderV2Error(error);
-            }
         };
         AndroidUtilities.runOnUIThread(audioRecorderV2StartRunnable, paused ? 500L : 50L);
     }

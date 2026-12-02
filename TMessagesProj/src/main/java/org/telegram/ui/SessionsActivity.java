@@ -612,46 +612,6 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
         return fragmentView;
     }
 
-
-    private void showSessionBottomSheet(TLRPC.TL_authorization authorization, boolean isCurrentSession) {
-        if (authorization == null) {
-            return;
-        }
-        final SessionBottomSheet bottomSheet = new SessionBottomSheet(this, authorization, isCurrentSession, new SessionBottomSheet.Callback() {
-            @Override
-            public void onSessionTerminated(TLRPC.TL_authorization authorization) {
-                TL_account.resetAuthorization req = new TL_account.resetAuthorization();
-                req.hash = authorization.hash;
-                ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                    if (error == null) {
-                        sessions.remove(authorization);
-                        passwordSessions.remove(authorization);
-                        updateRows();
-                        if (listAdapter != null) {
-                            listAdapter.notifyDataSetChanged();
-                        }
-                    }
-                }));
-            }
-        });
-        bottomSheet.show();
-    }
-
-    @Override
-    public void onPause() {
-        super.onPause();
-        if (undoView != null) {
-            undoView.hide(true, 0);
-        }
-    }
-
-    @Override
-    public void onBecomeFullyHidden() {
-        if (undoView != null) {
-            undoView.hide(true, 0);
-        }
-    }
-
     @Override
     protected RecyclerListView getListViewForSimpleGlass() {
         return listView;
