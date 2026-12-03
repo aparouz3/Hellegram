@@ -142,6 +142,10 @@ private:
     Config *config = nullptr;
 
     std::list<EventObject *> events;
+    // Guards `events`. The network thread iterates it in callEvents(), while
+    // JNI entry points run on the Java thread and reach scheduleEvent()/
+    // removeEvent() through Timer::start()/stop() (e.g. via suspendConnection()).
+    pthread_mutex_t eventsMutex;
 
     std::map<uint32_t, Datacenter *> datacenters;
     std::map<int32_t, std::vector<std::int32_t>> quickAckIdToRequestIds;

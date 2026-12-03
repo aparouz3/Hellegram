@@ -142,6 +142,7 @@ ConnectionsManager::ConnectionsManager(int32_t instance) {
     }
 
     pthread_mutex_init(&mutex, nullptr);
+    pthread_mutex_init(&eventsMutex, nullptr);
 }
 
 ConnectionsManager::~ConnectionsManager() {
@@ -154,6 +155,7 @@ ConnectionsManager::~ConnectionsManager() {
         pipeFd = nullptr;
     }
     pthread_mutex_destroy(&mutex);
+    pthread_mutex_destroy(&eventsMutex);
 }
 
 ConnectionsManager& ConnectionsManager::getInstance(int32_t instanceNum) {
@@ -178,17 +180,39 @@ ConnectionsManager& ConnectionsManager::getInstance(int32_t instanceNum) {
 }
 
 int ConnectionsManager::callEvents(int64_t now) {
-    if (!events.empty()) {
-        for (auto iter = events.begin(); iter != events.end();) {
-            EventObject *eventObject = (*iter);
-            if (eventObject->time <= now) {
-                iter = events.erase(iter);
-                eventObject->onEvent(0);
-            } else {
-                int diff = (int) (eventObject->time - now);
-                return diff > 1000 || diff < 0 ? 1000 : diff;
+    // Due events are popped one at a time under eventsMutex and dispatched with
+    // the lock released. Holding an iterator across onEvent() is unsafe: a
+    // callback may stop or destroy another timer and erase the very node the
+    // iterator points at, and other threads reach removeEvent() through JNI.
+    while (true) {
+        EventObject *eventObject = nullptr;
+        pthread_mutex_lock(&eventsMutex);
+        if (!events.empty()) {
+            EventObject *first = events.front();
+            if (first->time <= now) {
+                eventObject = first;
+                events.pop_front();
             }
         }
+        pthread_mutex_unlock(&eventsMutex);
+        if (eventObject == nullptr) {
+            break;
+        }
+        eventObject->onEvent(0);
+    }
+
+    int64_t nextEventTime = 0;
+    bool hasPendingEvent = false;
+    pthread_mutex_lock(&eventsMutex);
+    if (!events.empty()) {
+        hasPendingEvent = true;
+        nextEventTime = events.front()->time;
+    }
+    pthread_mutex_unlock(&eventsMutex);
+
+    if (hasPendingEvent) {
+        int diff = (int) (nextEventTime - now);
+        return diff > 1000 || diff < 0 ? 1000 : diff;
     }
     if (!networkPaused) {
         return 1000;
@@ -335,6 +359,7 @@ void ConnectionsManager::scheduleTask(std::function<void()> task) {
 }
 
 void ConnectionsManager::scheduleEvent(EventObject *eventObject, uint32_t time) {
+    pthread_mutex_lock(&eventsMutex);
     eventObject->time = getCurrentTimeMonotonicMillis() + time;
     std::list<EventObject *>::iterator iter;
     for (iter = events.begin(); iter != events.end(); iter++) {
@@ -343,15 +368,18 @@ void ConnectionsManager::scheduleEvent(EventObject *eventObject, uint32_t time) 
         }
     }
     events.insert(iter, eventObject);
+    pthread_mutex_unlock(&eventsMutex);
 }
 
 void ConnectionsManager::removeEvent(EventObject *eventObject) {
+    pthread_mutex_lock(&eventsMutex);
     for (auto iter = events.begin(); iter != events.end(); iter++) {
         if (*iter == eventObject) {
             events.erase(iter);
             break;
         }
     }
+    pthread_mutex_unlock(&eventsMutex);
 }
 
 void ConnectionsManager::wakeup() {
