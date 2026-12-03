@@ -19,6 +19,15 @@ gradle.beforeProject { project ->
         }
     } catch (Throwable ignored) {
     }
+    // Every project (including submodule projects such as :jlatexmath, which
+    // declares its own `repositories { mavenCentral() }`) gets the mirror FIRST,
+    // so it is tried before Maven Central can answer 429.
+    try {
+        project.repositories {
+            maven { url MIRROR; name "HellegramMavenCentralMirror" }
+        }
+    } catch (Throwable ignored) {
+    }
 }
 
 gradle.settingsEvaluated { settings ->
