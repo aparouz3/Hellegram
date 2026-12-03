@@ -11,6 +11,7 @@
 
 #include <vector>
 #include <stdint.h>
+#include <pthread.h>
 
 class NativeByteBuffer;
 
@@ -27,6 +28,16 @@ public:
 
 private:
     std::vector<NativeByteBuffer *> buffersQueue;
+    // Guards `buffersQueue`. The network thread iterates it in get()/discard()
+    // from ConnectionSocket::onEvent(), while Connection::sendData() ->
+    // writeBuffer() -> append()/hasData() can run off that thread. The unsync
+    // push_back reallocation let get() read freed or half-updated storage and
+    // dereference a null NativeByteBuffer* -> SIGSEGV in
+    // NativeByteBuffer::remaining() (fault addr 0xc == offsetof(_limit)).
+    // Every method takes the lock for its own body only and none of them call
+    // another ByteStream method, so a plain (non-recursive) mutex cannot
+    // self-deadlock here.
+    pthread_mutex_t buffersQueueMutex;
 };
 
 #endif
