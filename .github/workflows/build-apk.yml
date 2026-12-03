@@ -156,12 +156,17 @@ jobs:
         git commit -m "CI failure log for ${{ github.sha }}"
         git push --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-logs
 
-    - name: Publish Release (latest-build)
+    - name: Publish Release (per-build tag + latest)
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        gh release delete latest-build --yes --cleanup-tag 2>/dev/null || true
         cp TMessagesProj_App/build/outputs/apk/afat/debug/*.apk /tmp/Hellegram-APK.apk
+        TAG="build-$(echo "${{ github.sha }}" | cut -c1-7)"
+        gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+        gh release create "$TAG" /tmp/Hellegram-APK.apk \
+          --title "Hellegram 13.4.0 ($TAG)" \
+          --notes "Build from commit \`${{ github.sha }}\`. Kept permanently so older builds are never overwritten."
+        gh release delete latest-build --yes --cleanup-tag 2>/dev/null || true
         gh release create latest-build /tmp/Hellegram-APK.apk \
           --title "Hellegram 13.4.0 (fixed build)" \
-          --notes "Build from commit \`${{ github.sha }}\` — database migration recovery, @mira voice-to-text and the router notification filter restored."
+          --notes "Same APK as the $TAG release. Build from commit \`${{ github.sha }}\` — database migration recovery, @mira voice-to-text and the router notification filter restored."
