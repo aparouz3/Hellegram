@@ -116,8 +116,8 @@ target_include_directories(tgcalls_tp PUBLIC
         tgcalls/tgcalls
         third_party/boringssl/include/
         openssl/include
-        voip/webrtc/
         third_party/absl
+        voip/webrtc/
         third_party/xiph/opus/include
         third_party/xiph/opus/silk
         third_party/xiph/opus/silk/fixed
@@ -1508,8 +1508,8 @@ target_include_directories(tgcalls PUBLIC
         third_party/boringssl/include
         openssl/include
         voip/rnnoise/include
-        voip/webrtc
         third_party/absl
+        voip/webrtc
         third_party/wamr/core/iwasm/include
         third_party/xiph/opus/include
         third_party/xiph/opus/silk
@@ -1697,6 +1697,7 @@ target_include_directories(voipandroid PUBLIC
         rlottie/src/lottie
         third_party/boringssl/include
         openssl/include
+        third_party/absl
         voip/webrtc
         third_party/xiph/opus/include
         third_party/xiph/opus/silk
@@ -1708,7 +1709,6 @@ target_include_directories(voipandroid PUBLIC
         third_party/libsrtp/config
         third_party/libsrtp/crypto/include
         third_party/usrsctplib
-        third_party/absl
         third_party
         td/tde2e
         td/tde2e/td/e2e
