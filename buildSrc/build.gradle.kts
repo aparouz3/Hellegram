@@ -21,6 +21,8 @@ gradlePlugin {
 }
 
 repositories {
+    // Hellegram CI: Maven Central rate-limits GitHub runners (HTTP 429); use Google's mirror first.
+    maven("https://maven-central.storage-download.googleapis.com/maven2/")
     google()
     mavenCentral()
     gradlePluginPortal()
