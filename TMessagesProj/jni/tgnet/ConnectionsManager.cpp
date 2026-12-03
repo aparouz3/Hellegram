@@ -3581,14 +3581,19 @@ void ConnectionsManager::updateDcSettings(uint32_t dcNum, bool workaround, bool 
 }
 
 void ConnectionsManager::moveToDatacenter(uint32_t datacenterId) {
-    if (movingToDatacenterId == datacenterId) {
-        return;
-    }
-    movingToDatacenterId = datacenterId;
+    // Called directly from JNI as well as from network-thread callbacks;
+    // clearRequestsForDatacenter/authorizeOnMovingDatacenter mutate the
+    // request lists and connections the network thread is iterating.
+    scheduleTask([&, datacenterId] {
+        if (movingToDatacenterId == datacenterId) {
+            return;
+        }
+        movingToDatacenterId = datacenterId;
 
-    Datacenter *currentDatacenter = getDatacenterWithId(currentDatacenterId);
-    clearRequestsForDatacenter(currentDatacenter, HandshakeTypeAll);
-    authorizeOnMovingDatacenter();
+        Datacenter *currentDatacenter = getDatacenterWithId(currentDatacenterId);
+        clearRequestsForDatacenter(currentDatacenter, HandshakeTypeAll);
+        authorizeOnMovingDatacenter();
+    });
 }
 
 void ConnectionsManager::authorizeOnMovingDatacenter() {
@@ -3659,19 +3664,27 @@ void ConnectionsManager::setDelegate(ConnectiosManagerDelegate *connectiosManage
 }
 
 void ConnectionsManager::setPushConnectionEnabled(bool value) {
-    pushConnectionEnabled = value;
-    Datacenter *datacenter = getDatacenterWithId(currentDatacenterId);
-    if (datacenter != nullptr) {
-        if (!pushConnectionEnabled) {
-            Connection *connection = datacenter->getPushConnection(false);
-            if (connection != nullptr) {
-                connection->suspendConnection();
+    // Must run on the network thread: suspendConnection() mutates
+    // outgoingByteStream->buffersQueue, activeConnections and restOfTheData,
+    // which the network thread is concurrently iterating in select()/onEvent().
+    // Calling it directly from the JNI thread corrupts those containers
+    // (SIGSEGV in ByteStream::discard, heap metadata damage, garbage
+    // handshake bytes parsed from a reused restOfTheData buffer).
+    scheduleTask([&, value] {
+        pushConnectionEnabled = value;
+        Datacenter *datacenter = getDatacenterWithId(currentDatacenterId);
+        if (datacenter != nullptr) {
+            if (!pushConnectionEnabled) {
+                Connection *connection = datacenter->getPushConnection(false);
+                if (connection != nullptr) {
+                    connection->suspendConnection();
+                }
+            } else {
+                datacenter->createPushConnection()->setSessionId(pushSessionId);
+                sendPing(datacenter, true);
             }
-        } else {
-            datacenter->createPushConnection()->setSessionId(pushSessionId);
-            sendPing(datacenter, true);
         }
-    }
+    });
 }
 
 inline bool checkPhoneByPrefixesRules(std::string phone, std::string rules) {
@@ -3948,12 +3961,16 @@ void ConnectionsManager::resumeNetwork(bool partial) {
 }
 
 void ConnectionsManager::pauseNetwork() {
-    if (lastPauseTime != 0) {
-        return;
-    }
-    lastMonotonicPauseTime = lastPauseTime = getCurrentTimeMonotonicMillis();
-    lastSystemPauseTime = getCurrentTime();
-    saveConfig();
+    // Hop to the network thread like resumeNetwork(): saveConfig() reads
+    // datacenters/sessions that the network thread mutates concurrently.
+    scheduleTask([&] {
+        if (lastPauseTime != 0) {
+            return;
+        }
+        lastMonotonicPauseTime = lastPauseTime = getCurrentTimeMonotonicMillis();
+        lastSystemPauseTime = getCurrentTime();
+        saveConfig();
+    });
 }
 
 void ConnectionsManager::setNetworkAvailable(bool value, int32_t type, bool slow) {
