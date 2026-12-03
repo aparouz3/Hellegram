@@ -119,7 +119,7 @@ jobs:
           sleep 90
         done
       env:
-        APP_VERSION_CODE: 7372
+        APP_VERSION_CODE: 7374
         APP_VERSION_NAME: 13.2.1-rollback
         APP_PACKAGE: org.telegram.messenger
         IS_PRIVATE: false
