@@ -547,10 +547,6 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 }
             }
 
-        playerShadow = new View(context);
-        playerShadow.setBackgroundColor(getThemedColor(Theme.key_dialogShadowLine));
-        
-        playerLayout = new FrameLayout(context) {
             @Override
             public boolean onTouchEvent(MotionEvent event) {
                 return true;
