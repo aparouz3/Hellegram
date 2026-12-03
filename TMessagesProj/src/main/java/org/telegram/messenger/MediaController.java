@@ -4646,17 +4646,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             if (!audioRecorderV2Active) return;
             setBluetoothScoOn(true);
 
-    public void prepareResumedRecording(int currentAccount, MediaDataController.DraftVoice draft, long dialogId, MessageObject replyToMsg, MessageObject replyToTopMsg, TL_stories.StoryItem replyStory, int guid, SendMessageChatArguments sendMessageChatArguments, long monoForumPeerId, MessageSuggestionParams suggestionParams) {
-        manualRecording = false;
-        requestRecordAudioFocus(true);
-        recordQueue.cancelRunnable(recordStartRunnable);
-        recordQueue.postRunnable(() -> {
-            setBluetoothScoOn(true);
-            sendAfterDone = 0;
             recordingAudio = new TLRPC.TL_document();
-            recordingGuid = guid;
+            recordingAudio.file_reference = new byte[0];
             recordingAudio.dc_id = Integer.MIN_VALUE;
-            recordingAudio.id = draft.id;
+            recordingAudio.id = SharedConfig.getLastLocalId();
             recordingAudio.user_id = UserConfig.getInstance(currentAccount).getClientUserId();
             recordingAudio.mime_type = AudioRecordingSession.MIME_TYPE;
             SharedConfig.saveConfig();
