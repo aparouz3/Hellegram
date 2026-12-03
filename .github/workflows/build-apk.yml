@@ -2,7 +2,7 @@ name: Build Telegram APK (Screen Time Feature)
 
 on:
   push:
-    branches: [ main, master, clean-test ]
+    branches: [ main, master, clean-test, hellegram-lasttry ]
   workflow_dispatch:
 
 permissions:
@@ -119,9 +119,9 @@ jobs:
           sleep 90
         done
       env:
-        APP_VERSION_CODE: 7373
-        APP_VERSION_NAME: 13.4.0-fixed
-        APP_PACKAGE: org.telegram.messenger
+        APP_VERSION_CODE: 7403
+        APP_VERSION_NAME: hellegram-lasttry
+        APP_PACKAGE: com.hellegram.lasttry
         IS_PRIVATE: false
         RELEASE_KEY_PASSWORD: android
         RELEASE_KEY_ALIAS: androidkey
@@ -164,9 +164,9 @@ jobs:
         TAG="build-$(echo "${{ github.sha }}" | cut -c1-7)"
         gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
         gh release create "$TAG" /tmp/Hellegram-APK.apk \
-          --title "Hellegram 13.4.0 ($TAG)" \
+          --title "hellegram-lasttry ($TAG)" \
           --notes "Build from commit \`${{ github.sha }}\`. Kept permanently so older builds are never overwritten."
         gh release delete latest-build --yes --cleanup-tag 2>/dev/null || true
         gh release create latest-build /tmp/Hellegram-APK.apk \
-          --title "Hellegram 13.4.0 (fixed build)" \
-          --notes "Same APK as the $TAG release. Build from commit \`${{ github.sha }}\` — database migration recovery, @mira voice-to-text and the router notification filter restored."
+          --title "hellegram-lasttry — latest build" \
+          --notes "Same APK as the $TAG release. Telegram 13.4.3 (7403) merged with all Hellegram features. Build from commit \`${{ github.sha }}\`."
