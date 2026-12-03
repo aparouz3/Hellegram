@@ -1303,6 +1303,7 @@ public class ChatActivity extends BaseFragment implements
     public final static int OPTION_SEND_MONEY = 117;
     public final static int OPTION_STOP_LIVE_LOCATION = 118;
     public final static int OPTION_GIFT_ONCHAIN_OFFER_DECLINE = 119;
+    public final static int OPTION_PLAY_NEXT = 120;
 
     private final static int[] allowedNotificationsDuringChatListAnimations = new int[]{
             NotificationCenter.messagesRead,
@@ -1733,6 +1734,7 @@ public class ChatActivity extends BaseFragment implements
 
     private final static int chat_menu_topic_create = 73;
     private final static int chat_menu_topics_panel = 75;
+    private final static int voice_changer = 76;
 
     private final static int id_chat_compose_panel = 1000;
 
@@ -4074,6 +4076,8 @@ public class ChatActivity extends BaseFragment implements
                     if (!getMessagesController().getTranslateController().toggleTranslatingDialog(getDialogId(), true)) {
                         updateTopPanel(true);
                     }
+                } else if (id == voice_changer) {
+                    org.telegram.messenger.partisan.voicechange.VoiceChangerUI.showSettingsDialog(ChatActivity.this, dialog_id);
                 } else if (id == call || id == video_call) {
                     if (currentUser != null && getParentActivity() != null) {
                         VoIPHelper.startCall(currentUser, id == video_call, userInfo != null && userInfo.video_calls_available, getParentActivity(), getMessagesController().getUserFull(currentUser.id), getAccountInstance());
@@ -4483,6 +4487,8 @@ public class ChatActivity extends BaseFragment implements
             }
             translateItem = headerItem.lazilyAddSubItem(translate, R.drawable.msg_translate, LocaleController.getString(R.string.TranslateMessage));
             updateTranslateItemVisibility();
+            // Voice changer — VoiceChangerUI was fully implemented but never instantiated.
+            headerItem.lazilyAddSubItem(voice_changer, R.drawable.msg_premium_voice, LocaleController.getString(R.string.VoiceChanger));
             if (currentChat != null && !currentChat.creator && !ChatObject.hasAdminRights(currentChat)) {
                 headerItem.lazilyAddSubItem(report, R.drawable.msg_report, LocaleController.getString(R.string.ReportChat));
             }
@@ -35927,6 +35933,13 @@ public class ChatActivity extends BaseFragment implements
             case OPTION_WELCOME_REVERT:
                 getMessagesController().revertWelcomeEphemeralMessage(selectedObject);
                 break;
+            case OPTION_PLAY_NEXT: {
+                getMediaController().addToPlaylistNext(selectedObject);
+                if (BulletinFactory.canShowBulletin(this)) {
+                    BulletinFactory.of(this).createSimpleBulletin(R.raw.chats_infotip, LocaleController.getString(R.string.PlayNextAdded)).show();
+                }
+                break;
+            }
             case OPTION_SUGGESTION_ADD_OFFER:
             case OPTION_SUGGESTION_EDIT_PRICE: {
                 final MessageObject msg = selectedObjectGroup != null ? selectedObjectGroup.findPrimaryMessageObject() : selectedObject;
@@ -47840,6 +47853,19 @@ public class ChatActivity extends BaseFragment implements
             items.add(getString(R.string.WelcomeMessageRevert));
             options.add(OPTION_WELCOME_REVERT);
             icons.add(R.drawable.outline_revert_24);
+        }
+
+        // "Play next" — the queue (MediaController.playNextQueue) was fully implemented
+        // but never reachable because no menu entry point called addToPlaylistNext().
+        if (selectedObject != null && selectedObject.isMusic() && !noforwardsOrPaidMedia && chatMode != MODE_SCHEDULED && !selectedObject.isVoiceOnce() && !selectedObject.isRoundOnce()) {
+            // Insert above Delete so the action row isn't stuck under a destructive item.
+            int playNextIndex = options.indexOf(OPTION_DELETE);
+            if (playNextIndex < 0) {
+                playNextIndex = options.size();
+            }
+            items.add(playNextIndex, LocaleController.getString(R.string.PlayNext));
+            options.add(playNextIndex, OPTION_PLAY_NEXT);
+            icons.add(playNextIndex, R.drawable.ic_action_play);
         }
     }
 

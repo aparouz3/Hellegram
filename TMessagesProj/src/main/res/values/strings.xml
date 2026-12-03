@@ -1174,6 +1174,9 @@
     <string name="PlayNextQueueEmpty">Play next queue is empty</string>
     <string name="PlayNextQueueClear">Clear queue</string>
     <string name="PlayNextQueueCleared">Play next queue cleared</string>
+    <string name="VoiceChanger">Voice Changer</string>
+    <string name="SettingsScreenTime">Screen Time</string>
+    <string name="SettingsScreenTimeInfo">Daily screen time per chat</string>
     <string name="SaveVoice">Save voice</string>
     <!--documents view-->
     <string name="SelectFile">Select File</string>
