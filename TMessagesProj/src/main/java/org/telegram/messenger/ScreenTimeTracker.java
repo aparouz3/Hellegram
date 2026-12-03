@@ -576,7 +576,7 @@ public class ScreenTimeTracker {
         otherTracking = false;
         otherStartTime = 0;
     }
-}
+
 
     // ===== History helpers (per-day access) =====
 
@@ -626,7 +626,7 @@ public class ScreenTimeTracker {
         for (String key : prefs.getAll().keySet()) {
             if (key.length() >= 8) {
                 String d = key.substring(0, 8);
-                if (d.matches("\d{8}")) days.add(d);
+                if (d.matches("\\d{8}")) days.add(d);
             }
         }
         List<String> out = new ArrayList<>(days);
@@ -655,9 +655,11 @@ public class ScreenTimeTracker {
         for (String key : prefs.getAll().keySet()) {
             if (key.length() < 8) continue;
             String day = key.substring(0, 8);
-            if (!day.matches("\d{8}")) continue;
+            if (!day.matches("\\d{8}")) continue;
             if (key.contains("_hour") || key.contains("_h") || key.contains("_msgcount_")) continue;
             out.put(day, out.getOrDefault(day, 0L) + prefs.getLong(key, 0));
         }
         return out;
     }
+
+}
