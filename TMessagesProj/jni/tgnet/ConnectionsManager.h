@@ -214,6 +214,15 @@ private:
     bool lastProtocolIsIpv6 = false;
     bool lastProtocolUsefullData = false;
     std::vector<ConnectionSocket *> activeConnections;
+    // Guards `activeConnections`. select() snapshots it on the network thread,
+    // while ConnectionSocket's constructor (attachConnection) and closeSocket()
+    // (detachConnection) can run from JNI-reachable code on the Java thread.
+    // The unsynchronized resize/std::copy raced push_back/erase, which left a
+    // null pointer in the snapshot -> SIGSEGV at ConnectionSocket::checkTimeout
+    // (ConnectionsManager.cpp:261, fault addr 0xc0 == offsetof(timeout)).
+    // Connections are owned by Datacenter and never deleted, so a pointer
+    // snapshot cannot dangle; only the container structure needs guarding.
+    pthread_mutex_t activeConnectionsMutex;
     std::vector<ConnectionSocket *> activeConnectionsCopy;
     int epolFd;
     int eventFd;

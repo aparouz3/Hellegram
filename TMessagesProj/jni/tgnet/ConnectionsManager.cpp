@@ -143,6 +143,7 @@ ConnectionsManager::ConnectionsManager(int32_t instance) {
 
     pthread_mutex_init(&mutex, nullptr);
     pthread_mutex_init(&eventsMutex, nullptr);
+    pthread_mutex_init(&activeConnectionsMutex, nullptr);
 }
 
 ConnectionsManager::~ConnectionsManager() {
@@ -255,8 +256,10 @@ void ConnectionsManager::select() {
         auto eventObject = (EventObject *) epollEvents[a].data.ptr;
         eventObject->onEvent(epollEvents[a].events);
     }
+    pthread_mutex_lock(&activeConnectionsMutex);
     activeConnectionsCopy.resize(activeConnections.size());
     std::copy(std::begin(activeConnections), std::end(activeConnections), std::begin(activeConnectionsCopy));
+    pthread_mutex_unlock(&activeConnectionsMutex);
     for (auto connection : activeConnectionsCopy) {
         connection->checkTimeout(now);
     }
@@ -1943,17 +1946,22 @@ void ConnectionsManager::initDatacenters() {
 }
 
 void ConnectionsManager::attachConnection(ConnectionSocket *connection) {
+    pthread_mutex_lock(&activeConnectionsMutex);
     if (std::find(activeConnections.begin(), activeConnections.end(), connection) != activeConnections.end()) {
+        pthread_mutex_unlock(&activeConnectionsMutex);
         return;
     }
     activeConnections.push_back(connection);
+    pthread_mutex_unlock(&activeConnectionsMutex);
 }
 
 void ConnectionsManager::detachConnection(ConnectionSocket *connection) {
+    pthread_mutex_lock(&activeConnectionsMutex);
     auto iter = std::find(activeConnections.begin(), activeConnections.end(), connection);
     if (iter != activeConnections.end()) {
         activeConnections.erase(iter);
     }
+    pthread_mutex_unlock(&activeConnectionsMutex);
 }
 
 int32_t ConnectionsManager::sendRequestInternal(TLObject *object, onCompleteFunc onComplete, onQuickAckFunc onQuickAck, onRequestClearFunc onClear, uint32_t flags, uint32_t datacenterId, ConnectionType connectionType, bool immediate) {
