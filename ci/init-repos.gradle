@@ -8,6 +8,19 @@
 
 def MIRROR = "https://maven-central.storage-download.googleapis.com/maven2/"
 
+// Subprojects (e.g. :TMessagesProj_AppTests) may declare their own
+// `buildscript { repositories { mavenCentral() } }`. Those blocks resolve
+// before the settings repositories are consulted, so put the mirror first
+// for every project's buildscript as well.
+gradle.beforeProject { project ->
+    try {
+        project.buildscript.repositories {
+            maven { url MIRROR; name "HellegramMavenCentralMirror" }
+        }
+    } catch (Throwable ignored) {
+    }
+}
+
 gradle.settingsEvaluated { settings ->
     try {
         settings.pluginManagement.repositories {

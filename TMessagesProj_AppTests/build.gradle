@@ -1,6 +1,9 @@
 // Kotlin is needed only by this module's existing instrumentation tests.
 buildscript {
     repositories {
+        // Hellegram CI: Maven Central answers HTTP 429 from GitHub runners; use
+        // Google's official mirror first.
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
         google()
         mavenCentral()
     }
@@ -15,6 +18,7 @@ apply plugin: 'test-generator'
 apply plugin: 'org.telegram.build-app-plugin'
 
 repositories {
+    maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
     mavenCentral()
     google()
 }
