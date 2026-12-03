@@ -275,6 +275,10 @@ extern JavaVM *javaVm;
 extern JNIEnv *jniEnv[MAX_ACCOUNT_COUNT];
 extern jclass jclass_ByteBuffer;
 extern jmethodID jclass_ByteBuffer_allocateDirect;
+// Returns a JNIEnv* that is valid for the *calling* thread. Never use
+// jniEnv[instanceNum] directly from a callback: that slot is owned by the
+// network thread and CheckJNI aborts when another thread reuses it.
+extern JNIEnv *tgnetEnv(int32_t instanceNum);
 #endif
 
 #endif

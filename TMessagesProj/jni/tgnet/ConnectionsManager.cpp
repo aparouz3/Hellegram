@@ -41,6 +41,25 @@ JavaVM *javaVm = nullptr;
 JNIEnv *jniEnv[MAX_ACCOUNT_COUNT];
 jclass jclass_ByteBuffer = nullptr;
 jmethodID jclass_ByteBuffer_allocateDirect = nullptr;
+
+// A JNIEnv* belongs to exactly one thread: the one that attached it.
+// jniEnv[instanceNum] is written by the network thread in ThreadProc, but the
+// callbacks that consume it are also reached from other threads. Reusing the
+// cached pointer there makes CheckJNI abort with
+//   "JNI DETECTED ERROR ... using JNIEnv* from thread ... in call to
+//    CallStaticVoidMethodV"
+// So resolve the env for the thread we are actually running on, attaching it
+// first when the caller is a native thread the JVM has not seen yet.
+JNIEnv *tgnetEnv(int32_t instanceNum) {
+    JNIEnv *env = nullptr;
+    if (javaVm != nullptr && javaVm->GetEnv((void **) &env, JNI_VERSION_1_6) == JNI_OK && env != nullptr) {
+        return env;
+    }
+    if (javaVm != nullptr && javaVm->AttachCurrentThread(&env, nullptr) == JNI_OK && env != nullptr) {
+        return env;
+    }
+    return jniEnv[instanceNum];
+}
 #endif
 
 static bool done = false;
