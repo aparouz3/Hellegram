@@ -25,8 +25,12 @@ import java.util.Arrays;
 public class UserConfig extends BaseController {
 
     public static int selectedAccount;
-    public final static int MAX_ACCOUNT_DEFAULT_COUNT = 100;
-    public final static int MAX_ACCOUNT_COUNT = 100;
+    // Must stay within the native limit: jni/tgnet/Defines.h has #define MAX_ACCOUNT_COUNT 5, jniEnv[] only has
+    // 5 slots and ConnectionsManager::getInstance() maps every account >= 4 onto the single static instance4.
+    // A higher Java value makes each extra account call native init() -> pthread_create() on that same instance,
+    // so many network threads overwrite jniEnv[4] and callbacks abort with "using JNIEnv* from thread ...".
+    public final static int MAX_ACCOUNT_DEFAULT_COUNT = 5;
+    public final static int MAX_ACCOUNT_COUNT = 5;
 
     private final Object sync = new Object();
     private volatile boolean configLoaded;
