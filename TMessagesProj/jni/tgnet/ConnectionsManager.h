@@ -188,6 +188,10 @@ private:
     Config *config = nullptr;
 
     std::list<EventObject *> events;
+    // Guards `events`. The network thread iterates it in callEvents(), while
+    // JNI entry points run on the Java thread and reach scheduleEvent()/
+    // removeEvent() through Timer::start()/stop() (e.g. via suspendConnection()).
+    pthread_mutex_t eventsMutex;
 
     std::map<uint32_t, Datacenter *> datacenters;
     std::map<int32_t, std::vector<std::int32_t>> quickAckIdToRequestIds;
@@ -256,6 +260,15 @@ private:
     bool lastProtocolIsIpv6 = false;
     bool lastProtocolUsefullData = false;
     std::vector<ConnectionSocket *> activeConnections;
+    // Guards `activeConnections`. select() snapshots it on the network thread,
+    // while ConnectionSocket's constructor (attachConnection) and closeSocket()
+    // (detachConnection) can run from JNI-reachable code on the Java thread.
+    // The unsynchronized resize/std::copy raced push_back/erase, which left a
+    // null pointer in the snapshot -> SIGSEGV at ConnectionSocket::checkTimeout
+    // (ConnectionsManager.cpp:261, fault addr 0xc0 == offsetof(timeout)).
+    // Connections are owned by Datacenter and never deleted, so a pointer
+    // snapshot cannot dangle; only the container structure needs guarding.
+    pthread_mutex_t activeConnectionsMutex;
     std::vector<ConnectionSocket *> activeConnectionsCopy;
     int epolFd;
     int eventFd;
@@ -325,6 +338,10 @@ extern JavaVM *javaVm;
 extern JNIEnv *jniEnv[MAX_ACCOUNT_COUNT];
 extern jclass jclass_ByteBuffer;
 extern jmethodID jclass_ByteBuffer_allocateDirect;
+// Returns a JNIEnv* that is valid for the *calling* thread. Never use
+// jniEnv[instanceNum] directly from a callback: that slot is owned by the
+// network thread and CheckJNI aborts when another thread reuses it.
+extern JNIEnv *tgnetEnv(int32_t instanceNum);
 #endif
 
 #endif

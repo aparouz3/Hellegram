@@ -42,6 +42,25 @@ JavaVM *javaVm = nullptr;
 JNIEnv *jniEnv[MAX_ACCOUNT_COUNT];
 jclass jclass_ByteBuffer = nullptr;
 jmethodID jclass_ByteBuffer_allocateDirect = nullptr;
+
+// A JNIEnv* belongs to exactly one thread: the one that attached it.
+// jniEnv[instanceNum] is written by the network thread in ThreadProc, but the
+// callbacks that consume it are also reached from other threads. Reusing the
+// cached pointer there makes CheckJNI abort with
+//   "JNI DETECTED ERROR ... using JNIEnv* from thread ... in call to
+//    CallStaticVoidMethodV"
+// So resolve the env for the thread we are actually running on, attaching it
+// first when the caller is a native thread the JVM has not seen yet.
+JNIEnv *tgnetEnv(int32_t instanceNum) {
+    JNIEnv *env = nullptr;
+    if (javaVm != nullptr && javaVm->GetEnv((void **) &env, JNI_VERSION_1_6) == JNI_OK && env != nullptr) {
+        return env;
+    }
+    if (javaVm != nullptr && javaVm->AttachCurrentThread(&env, nullptr) == JNI_OK && env != nullptr) {
+        return env;
+    }
+    return jniEnv[instanceNum];
+}
 #endif
 
 static bool done = false;
@@ -123,6 +142,8 @@ ConnectionsManager::ConnectionsManager(int32_t instance) {
     }
 
     pthread_mutex_init(&mutex, nullptr);
+    pthread_mutex_init(&eventsMutex, nullptr);
+    pthread_mutex_init(&activeConnectionsMutex, nullptr);
 }
 
 ConnectionsManager::~ConnectionsManager() {
@@ -135,6 +156,7 @@ ConnectionsManager::~ConnectionsManager() {
         pipeFd = nullptr;
     }
     pthread_mutex_destroy(&mutex);
+    pthread_mutex_destroy(&eventsMutex);
 }
 
 ConnectionsManager& ConnectionsManager::getInstance(int32_t instanceNum) {
@@ -159,17 +181,39 @@ ConnectionsManager& ConnectionsManager::getInstance(int32_t instanceNum) {
 }
 
 int ConnectionsManager::callEvents(int64_t now) {
-    if (!events.empty()) {
-        for (auto iter = events.begin(); iter != events.end();) {
-            EventObject *eventObject = (*iter);
-            if (eventObject->time <= now) {
-                iter = events.erase(iter);
-                eventObject->onEvent(0);
-            } else {
-                int diff = (int) (eventObject->time - now);
-                return diff > 1000 || diff < 0 ? 1000 : diff;
+    // Due events are popped one at a time under eventsMutex and dispatched with
+    // the lock released. Holding an iterator across onEvent() is unsafe: a
+    // callback may stop or destroy another timer and erase the very node the
+    // iterator points at, and other threads reach removeEvent() through JNI.
+    while (true) {
+        EventObject *eventObject = nullptr;
+        pthread_mutex_lock(&eventsMutex);
+        if (!events.empty()) {
+            EventObject *first = events.front();
+            if (first->time <= now) {
+                eventObject = first;
+                events.pop_front();
             }
         }
+        pthread_mutex_unlock(&eventsMutex);
+        if (eventObject == nullptr) {
+            break;
+        }
+        eventObject->onEvent(0);
+    }
+
+    int64_t nextEventTime = 0;
+    bool hasPendingEvent = false;
+    pthread_mutex_lock(&eventsMutex);
+    if (!events.empty()) {
+        hasPendingEvent = true;
+        nextEventTime = events.front()->time;
+    }
+    pthread_mutex_unlock(&eventsMutex);
+
+    if (hasPendingEvent) {
+        int diff = (int) (nextEventTime - now);
+        return diff > 1000 || diff < 0 ? 1000 : diff;
     }
     if (!networkPaused) {
         return 1000;
@@ -215,8 +259,10 @@ void ConnectionsManager::select() {
         auto eventObject = (EventObject *) epollEvents[a].data.ptr;
         eventObject->onEvent(epollEvents[a].events);
     }
+    pthread_mutex_lock(&activeConnectionsMutex);
     activeConnectionsCopy.resize(activeConnections.size());
     std::copy(std::begin(activeConnections), std::end(activeConnections), std::begin(activeConnectionsCopy));
+    pthread_mutex_unlock(&activeConnectionsMutex);
     for (auto connection : activeConnectionsCopy) {
         connection->checkTimeout(now);
     }
@@ -350,6 +396,7 @@ void ConnectionsManager::scheduleTask(std::function<void()> task) {
 }
 
 void ConnectionsManager::scheduleEvent(EventObject *eventObject, uint32_t time) {
+    pthread_mutex_lock(&eventsMutex);
     eventObject->time = getCurrentTimeMonotonicMillis() + time;
     std::list<EventObject *>::iterator iter;
     for (iter = events.begin(); iter != events.end(); iter++) {
@@ -358,15 +405,18 @@ void ConnectionsManager::scheduleEvent(EventObject *eventObject, uint32_t time) 
         }
     }
     events.insert(iter, eventObject);
+    pthread_mutex_unlock(&eventsMutex);
 }
 
 void ConnectionsManager::removeEvent(EventObject *eventObject) {
+    pthread_mutex_lock(&eventsMutex);
     for (auto iter = events.begin(); iter != events.end(); iter++) {
         if (*iter == eventObject) {
             events.erase(iter);
             break;
         }
     }
+    pthread_mutex_unlock(&eventsMutex);
 }
 
 void ConnectionsManager::wakeup() {
@@ -1967,17 +2017,22 @@ void ConnectionsManager::initDatacenters() {
 }
 
 void ConnectionsManager::attachConnection(ConnectionSocket *connection) {
+    pthread_mutex_lock(&activeConnectionsMutex);
     if (std::find(activeConnections.begin(), activeConnections.end(), connection) != activeConnections.end()) {
+        pthread_mutex_unlock(&activeConnectionsMutex);
         return;
     }
     activeConnections.push_back(connection);
+    pthread_mutex_unlock(&activeConnectionsMutex);
 }
 
 void ConnectionsManager::detachConnection(ConnectionSocket *connection) {
+    pthread_mutex_lock(&activeConnectionsMutex);
     auto iter = std::find(activeConnections.begin(), activeConnections.end(), connection);
     if (iter != activeConnections.end()) {
         activeConnections.erase(iter);
     }
+    pthread_mutex_unlock(&activeConnectionsMutex);
 }
 
 int32_t ConnectionsManager::sendRequestInternal(TLObject *object, onCompleteFunc onComplete, onQuickAckFunc onQuickAck, onRequestClearFunc onClear, uint32_t flags, uint32_t datacenterId, ConnectionType connectionType, bool immediate) {
@@ -3638,14 +3693,19 @@ void ConnectionsManager::updateDcSettings(uint32_t dcNum, bool workaround, bool 
 }
 
 void ConnectionsManager::moveToDatacenter(uint32_t datacenterId) {
-    if (movingToDatacenterId == datacenterId) {
-        return;
-    }
-    movingToDatacenterId = datacenterId;
+    // Called directly from JNI as well as from network-thread callbacks;
+    // clearRequestsForDatacenter/authorizeOnMovingDatacenter mutate the
+    // request lists and connections the network thread is iterating.
+    scheduleTask([&, datacenterId] {
+        if (movingToDatacenterId == datacenterId) {
+            return;
+        }
+        movingToDatacenterId = datacenterId;
 
-    Datacenter *currentDatacenter = getDatacenterWithId(currentDatacenterId);
-    clearRequestsForDatacenter(currentDatacenter, HandshakeTypeAll);
-    authorizeOnMovingDatacenter();
+        Datacenter *currentDatacenter = getDatacenterWithId(currentDatacenterId);
+        clearRequestsForDatacenter(currentDatacenter, HandshakeTypeAll);
+        authorizeOnMovingDatacenter();
+    });
 }
 
 void ConnectionsManager::authorizeOnMovingDatacenter() {
@@ -3723,26 +3783,34 @@ void ConnectionsManager::setDelegate(ConnectiosManagerDelegate *connectiosManage
 }
 
 void ConnectionsManager::setPushConnectionEnabled(bool value) {
-    pushConnectionEnabled = value;
-    Datacenter *datacenter = getDatacenterWithId(currentDatacenterId);
-    if (engineMode) {
-        // The main session stands for the push connection in tgnet's sleep (engineSessionSleeps).
-        scheduleTask([&] {
+    // Must run on the network thread: suspendConnection() mutates
+    // outgoingByteStream->buffersQueue, activeConnections and restOfTheData,
+    // which the network thread is concurrently iterating in select()/onEvent().
+    // Calling it directly from the JNI thread corrupts those containers
+    // (SIGSEGV in ByteStream::discard, heap metadata damage, garbage
+    // handshake bytes parsed from a reused restOfTheData buffer).
+    scheduleTask([&, value] {
+        pushConnectionEnabled = value;
+        Datacenter *datacenter = getDatacenterWithId(currentDatacenterId);
+        if (engineMode) {
+            // The main session stands for the push connection in tgnet's sleep (engineSessionSleeps).
+            // We are already on the network thread inside this task, so apply directly
+            // (same pattern as engineNetworkChanged in setNetworkAvailable).
             engineApplyPause();
-        });
-        return;
-    }
-    if (datacenter != nullptr) {
-        if (!pushConnectionEnabled) {
-            Connection *connection = datacenter->getPushConnection(false);
-            if (connection != nullptr) {
-                connection->suspendConnection();
-            }
-        } else {
-            datacenter->createPushConnection()->setSessionId(pushSessionId);
-            sendPing(datacenter, true);
+            return;
         }
-    }
+        if (datacenter != nullptr) {
+            if (!pushConnectionEnabled) {
+                Connection *connection = datacenter->getPushConnection(false);
+                if (connection != nullptr) {
+                    connection->suspendConnection();
+                }
+            } else {
+                datacenter->createPushConnection()->setSessionId(pushSessionId);
+                sendPing(datacenter, true);
+            }
+        }
+    });
 }
 
 inline bool checkPhoneByPrefixesRules(std::string phone, std::string rules) {
@@ -4038,17 +4106,21 @@ void ConnectionsManager::resumeNetwork(bool partial) {
 }
 
 void ConnectionsManager::pauseNetwork() {
-    if (lastPauseTime != 0) {
-        return;
-    }
-    lastMonotonicPauseTime = lastPauseTime = getCurrentTimeMonotonicMillis();
-    lastSystemPauseTime = getCurrentTime();
-    if (engineMode) {
-        scheduleTask([&] {
+    // Hop to the network thread like resumeNetwork(): saveConfig() reads
+    // datacenters/sessions that the network thread mutates concurrently.
+    scheduleTask([&] {
+        if (lastPauseTime != 0) {
+            return;
+        }
+        lastMonotonicPauseTime = lastPauseTime = getCurrentTimeMonotonicMillis();
+        lastSystemPauseTime = getCurrentTime();
+        if (engineMode) {
+            // Already on the network thread inside this task; apply directly
+            // (same pattern as engineNetworkChanged in setNetworkAvailable).
             engineSetOnline(false);
-        });
-    }
-    saveConfig();
+        }
+        saveConfig();
+    });
 }
 
 void ConnectionsManager::setNetworkAvailable(bool value, int32_t type, bool slow) {
