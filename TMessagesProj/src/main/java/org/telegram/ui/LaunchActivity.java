@@ -6922,7 +6922,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         // === SCREEN_TIME_FEATURE START === (pause "other" tracking when app goes to background)
         org.telegram.messenger.ScreenTimeTracker.getInstance().onOtherPaused();
         // === SCREEN_TIME_FEATURE END ===
-        pipActivityHandler.onPause();
         WidgetMedia.onAppPaused(true);
         PipCoordinator.getInstance().onActivityPause(this);
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.stopAllHeavyOperations, 4096);
@@ -7244,7 +7243,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         // === SCREEN_TIME_FEATURE START === (start "other" tracking when app enters foreground)
         org.telegram.messenger.ScreenTimeTracker.getInstance().onOtherResumed();
         // === SCREEN_TIME_FEATURE END ===
-        pipActivityHandler.onResume();
         PipCoordinator.getInstance().onActivityResume(this);
         if (onResumeStaticCallback != null) {
             onResumeStaticCallback.run();

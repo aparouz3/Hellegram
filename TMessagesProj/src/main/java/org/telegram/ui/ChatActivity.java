@@ -1347,8 +1347,8 @@ public class ChatActivity extends BaseFragment implements
     public final static int OPTION_STOP_LIVE_LOCATION = 118;
     public final static int OPTION_GIFT_ONCHAIN_OFFER_DECLINE = 119;
 
-    public final static int OPTION_MUTE_SENDER = 118;
-    public final static int OPTION_UNMUTE_SENDER = 119;
+    public final static int OPTION_MUTE_SENDER = 120;
+    public final static int OPTION_UNMUTE_SENDER = 121;
 
     private final static int[] allowedNotificationsDuringChatListAnimations = new int[]{
             NotificationCenter.messagesRead,
