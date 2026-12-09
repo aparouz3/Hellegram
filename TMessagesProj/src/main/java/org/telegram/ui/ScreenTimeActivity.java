@@ -7,6 +7,7 @@
  * small avatars (like Storage usage list), per-chat time limits with
  * in-app Bulletin notification, live timer display toggle per chat,
  * global timer on/off toggle, custom limit input.
+ * Day/Week navigation with history, monthly pruning.
  */
 package org.telegram.ui;
 
@@ -20,10 +21,12 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -31,9 +34,11 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.Utilities;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.ScreenTimeDateLogic;
 import org.telegram.messenger.ScreenTimeTracker;
+import org.telegram.messenger.Utilities;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -50,12 +55,31 @@ import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
 
 public class ScreenTimeActivity extends BaseFragment {
 
     private static final long OTHER_DIALOG_ID = Long.MIN_VALUE + 1; // special ID for "Other" (non-chat) time
+
+    // View types
+    private static final int TYPE_NAV_ROW = 0;
+    private static final int TYPE_MODE_TOGGLE = 1;
+    private static final int TYPE_TOTAL = 2;
+    private static final int TYPE_TIMER_TOGGLE = 3;
+    private static final int TYPE_JOINED_CHATS = 4;
+    private static final int TYPE_DESC = 5;
+    private static final int TYPE_CHART_HEADER = 6;
+    private static final int TYPE_BAR_CHART = 7;
+    private static final int TYPE_HOURLY_CHART = 8;
+    private static final int TYPE_BOX_PLOT = 9;
+    private static final int TYPE_CHART_DESC = 10;
+    private static final int TYPE_WEEK_BARS = 11;
+    private static final int TYPE_EMPTY = 12;
 
     private RecyclerListView listView;
     private ListAdapter adapter;
@@ -66,10 +90,22 @@ public class ScreenTimeActivity extends BaseFragment {
     private long[] boxPlot;
     private int[] joinedCounts = {0, 0, 0};
 
+    // Navigation state
+    private boolean weekMode = false;
+    private String selectedDay;      // yyyyMMdd
+    private String selectedWeekStart; // yyyyMMdd (start of selected week)
+
+    private String todayKey;
+    private String currentWeekStart;
+    private String oldestStoredDay;
+
+    // Row types array (rebuilt on data changes)
+    private int[] rowTypes = new int[0];
+
     @Override
     public View createView(Context context) {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        actionBar.setTitle("Screen Time");
+        actionBar.setTitle(LocaleController.getString("ScreenTime_Title", R.string.ScreenTime_Title));
         actionBar.setAllowOverlayTitle(true);
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
@@ -89,21 +125,22 @@ public class ScreenTimeActivity extends BaseFragment {
         listView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         listView.setOnItemClickListener((view, position) -> {
             int type = adapter.getItemViewType(position);
-            if (type == 0) {
-                // === SCREEN_TIME_FEATURE === (total -> open per-chat breakdown with preview)
-                if (position == 0) {
-                    presentFragment(ScreenTimeBreakdownActivity.of("today"));
-                } else if (position == 1) {
-                    presentFragment(ScreenTimeBreakdownActivity.of("week"));
+            if (type == TYPE_TOTAL) {
+                if (weekMode) {
+                    presentFragment(ScreenTimeBreakdownActivity.ofWeek(selectedWeekStart));
+                } else {
+                    presentFragment(ScreenTimeBreakdownActivity.ofDay(selectedDay));
                 }
-            } else if (type == 10) {
-                // Toggle global timer
+            } else if (type == TYPE_TIMER_TOGGLE) {
                 boolean newVal = ScreenTimeTracker.getInstance().toggleGlobalTimer();
                 refreshData();
                 Bulletin.SimpleLayout layout = new Bulletin.SimpleLayout(getContext(), getResourceProvider());
                 layout.imageView.setImageResource(R.drawable.msg_check_s);
                 layout.textView.setText(newVal ? "Timer enabled in chat list" : "Timer disabled in chat list");
                 Bulletin.make(this, layout, 2500).show();
+            } else if (type == TYPE_MODE_TOGGLE) {
+                weekMode = !weekMode;
+                rebuildAndRefresh();
             }
         });
 
@@ -121,27 +158,107 @@ public class ScreenTimeActivity extends BaseFragment {
         super.onPause();
     }
 
-    private void refreshData() {
-        ScreenTimeTracker tracker = ScreenTimeTracker.getInstance();
-        data = tracker.getTodayPerChat();
-        // Add "Other" entry to the list (sorted by time)
-        long otherMs = tracker.getOtherTimeToday();
-        if (otherMs > 1000) {
-            data.add(new long[]{OTHER_DIALOG_ID, otherMs});
-            // Re-sort by time descending
-            data.sort((a, b) -> Long.compare(b[1], a[1]));
-        }
-        maxTime = 1;
-        if (data != null) {
-            for (long[] entry : data) {
-                if (entry[1] > maxTime) {
-                    maxTime = entry[1];
-                }
+    private void rebuildAndRefresh() {
+        rowTypes = rebuildRows();
+        refreshData();
+    }
+
+    private int[] rebuildRows() {
+        List<Integer> types = new ArrayList<>();
+        TimeZone tz = TimeZone.getDefault();
+        Locale locale = Locale.getDefault();
+
+        // Common: nav row + mode toggle
+        types.add(TYPE_NAV_ROW);
+        types.add(TYPE_MODE_TOGGLE);
+
+        if (weekMode) {
+            // Week view
+            types.add(TYPE_TOTAL);         // Week total
+            types.add(TYPE_TIMER_TOGGLE);  // global timer toggle
+            types.add(TYPE_JOINED_CHATS);  // chats joined
+            types.add(TYPE_DESC);          // description
+            types.add(TYPE_CHART_HEADER);  // "Daily Breakdown"
+            types.add(TYPE_WEEK_BARS);     // 7 bars
+            types.add(TYPE_CHART_DESC);    // desc
+        } else {
+            // Day view
+            types.add(TYPE_TOTAL);         // Day total
+            types.add(TYPE_TIMER_TOGGLE);
+            types.add(TYPE_JOINED_CHATS);
+            types.add(TYPE_DESC);
+
+            boolean hasData = !data.isEmpty() || ScreenTimeTracker.getInstance().getDayTotal(selectedDay) > 0;
+            if (hasData) {
+                types.add(TYPE_CHART_HEADER);
+                types.add(TYPE_BAR_CHART);
+                types.add(TYPE_CHART_DESC);
+                types.add(TYPE_CHART_HEADER);
+                types.add(TYPE_HOURLY_CHART);
+                types.add(TYPE_CHART_DESC);
+                types.add(TYPE_CHART_HEADER);
+                types.add(TYPE_BOX_PLOT);
+                types.add(TYPE_CHART_DESC);
+            } else {
+                types.add(TYPE_EMPTY);
             }
         }
-        hourlyTotal = tracker.getHourlyDistribution();
-        boxPlot = tracker.getHourlyBoxPlot();
-        // === HELLGRAM: count joined chats off the UI thread ===
+
+        int[] arr = new int[types.size()];
+        for (int i = 0; i < types.size(); i++) {
+            arr[i] = types.get(i);
+        }
+        return arr;
+    }
+
+    private int getJoinedChatsPosition() {
+        for (int i = 0; i < rowTypes.length; i++) {
+            if (rowTypes[i] == TYPE_JOINED_CHATS) return i;
+        }
+        return -1;
+    }
+
+    private void refreshData() {
+        ScreenTimeTracker tracker = ScreenTimeTracker.getInstance();
+        TimeZone tz = TimeZone.getDefault();
+        Locale locale = Locale.getDefault();
+
+        todayKey = ScreenTimeDateLogic.todayKey(tz);
+        currentWeekStart = ScreenTimeDateLogic.weekStartKey(todayKey, locale, tz);
+        oldestStoredDay = tracker.getOldestStoredDay();
+
+        if (selectedDay == null) {
+            selectedDay = todayKey;
+        }
+        if (selectedWeekStart == null) {
+            selectedWeekStart = currentWeekStart;
+        }
+
+        // Ensure selected day is within bounds
+        if (oldestStoredDay != null && selectedDay.compareTo(oldestStoredDay) < 0) {
+            selectedDay = oldestStoredDay;
+        }
+        if (selectedDay.compareTo(todayKey) > 0) {
+            selectedDay = todayKey;
+        }
+        // Ensure selected week is within bounds
+        if (oldestStoredDay != null) {
+            String oldestWeekStart = ScreenTimeDateLogic.weekStartKey(oldestStoredDay, locale, tz);
+            if (selectedWeekStart.compareTo(oldestWeekStart) < 0) {
+                selectedWeekStart = oldestWeekStart;
+            }
+        }
+        if (selectedWeekStart.compareTo(currentWeekStart) > 0) {
+            selectedWeekStart = currentWeekStart;
+        }
+
+        if (weekMode) {
+            loadWeekData();
+        } else {
+            loadDayData();
+        }
+
+        // Load joined chats count off UI thread
         Utilities.globalQueue.postRunnable(() -> {
             int[] counts;
             try {
@@ -154,14 +271,88 @@ public class ScreenTimeActivity extends BaseFragment {
                 AndroidUtilities.runOnUIThread(() -> {
                     joinedCounts = finalCounts;
                     if (adapter != null) {
-                        adapter.notifyItemChanged(3);
+                        int pos = getJoinedChatsPosition();
+                        if (pos >= 0) adapter.notifyItemChanged(pos);
                     }
                 });
             }
         });
 
+        rowTypes = rebuildRows();
         if (adapter != null) {
             adapter.notifyDataSetChanged();
+        }
+    }
+
+    private void loadDayData() {
+        ScreenTimeTracker tracker = ScreenTimeTracker.getInstance();
+        TimeZone tz = TimeZone.getDefault();
+        data = tracker.getDayPerChat(selectedDay);
+        long otherMs = tracker.getOtherTimeForDay(selectedDay);
+        if (otherMs > 1000) {
+            data.add(new long[]{OTHER_DIALOG_ID, otherMs});
+            data.sort((a, b) -> Long.compare(b[1], a[1]));
+        }
+        maxTime = 1;
+        if (data != null) {
+            for (long[] entry : data) {
+                if (entry[1] > maxTime) {
+                    maxTime = entry[1];
+                }
+            }
+        }
+        hourlyTotal = tracker.getDayHourly(selectedDay);
+        boxPlot = tracker.getDayBoxPlot(selectedDay);
+    }
+
+    private void loadWeekData() {
+        ScreenTimeTracker tracker = ScreenTimeTracker.getInstance();
+        Locale locale = Locale.getDefault();
+        TimeZone tz = TimeZone.getDefault();
+        String[] days = ScreenTimeDateLogic.weekDayKeys(selectedWeekStart, locale, tz);
+        data = tracker.getPerChatForDays(days);
+        // Add "Other" for the week
+        long otherTotal = 0;
+        for (String day : days) {
+            otherTotal += tracker.getOtherTimeForDay(day);
+        }
+        if (otherTotal > 1000) {
+            data.add(new long[]{OTHER_DIALOG_ID, otherTotal});
+            data.sort((a, b) -> Long.compare(b[1], a[1]));
+        }
+        maxTime = 1;
+        if (data != null) {
+            for (long[] entry : data) {
+                if (entry[1] > maxTime) {
+                    maxTime = entry[1];
+                }
+            }
+        }
+        // Hourly/box for week: aggregate
+        hourlyTotal = new long[24];
+        for (String day : days) {
+            long[] dayHourly = tracker.getDayHourly(day);
+            for (int i = 0; i < 24; i++) {
+                hourlyTotal[i] += dayHourly[i];
+            }
+        }
+        // Box plot for week
+        List<Long> activeHours = new ArrayList<>();
+        for (long v : hourlyTotal) {
+            if (v > 0) activeHours.add(v);
+        }
+        if (activeHours.isEmpty()) {
+            boxPlot = new long[]{0, 0, 0, 0, 0};
+        } else {
+            Long[] arr = activeHours.toArray(new Long[0]);
+            java.util.Arrays.sort(arr);
+            int n = arr.length;
+            long min = arr[0];
+            long max = arr[n - 1];
+            long q1 = arr[n / 4];
+            long median = n % 2 == 0 ? (arr[n/2 - 1] + arr[n/2]) / 2 : arr[n / 2];
+            long q3 = arr[3 * n / 4];
+            boxPlot = new long[]{min, q1, median, q3, max};
         }
     }
 
@@ -228,7 +419,7 @@ public class ScreenTimeActivity extends BaseFragment {
             tracker.toggleTimerVisible(dialogId);
             refreshData();
         });
-        // === FORWARD_SENSITIVITY START === (forwarding sensitivity access from per-chat screen time dialog)
+        // === FORWARD_SENSITIVITY START ===
         builder.setNeutralButton("Forwarding sensitivity: " + org.telegram.messenger.ForwardSensitivity.getModeName(dialogId), (d, w) -> {
             d.dismiss();
             org.telegram.messenger.ForwardSensitivity.showModePickerDialog(ScreenTimeActivity.this, dialogId);
@@ -305,55 +496,59 @@ public class ScreenTimeActivity extends BaseFragment {
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
             int pos = holder.getAdapterPosition();
-            return adapter.getItemViewType(pos) == 0 || adapter.getItemViewType(pos) == 10;
+            if (pos < 0 || pos >= rowTypes.length) return false;
+            int type = rowTypes[pos];
+            return type == TYPE_TOTAL || type == TYPE_TIMER_TOGGLE || type == TYPE_MODE_TOGGLE;
         }
 
         @Override
         public int getItemViewType(int position) {
-            if (position == 0 || position == 1) return 0;   // Today's Total / This Week's Total (tappable)
-            if (position == 2) return 10;                     // global timer toggle
-            // === HELLGRAM: "Chats joined" row ===
-            if (position == 3) return 11;                     // joined chats counter
-            if (position == 4) return 1;                      // description
-            if (position == 5 || position == 8 || position == 11) return 2;   // chart headers
-            if (position == 6) return 6;                      // time-per-chat bar chart
-            if (position == 9) return 8;                      // hourly distribution
-            if (position == 12) return 9;                     // box plot
-            return 7;                                         // chart descriptions (7, 10, 13)
+            if (position < 0 || position >= rowTypes.length) return TYPE_EMPTY;
+            return rowTypes[position];
         }
 
         @Override
         public int getItemCount() {
-            return 14;   // 2 totals + timer toggle + joined chats + desc + 3 chart groups (header + chart + desc)
+            return rowTypes.length;
         }
 
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
             View view;
             switch (viewType) {
-                case 0:
+                case TYPE_NAV_ROW:
+                    view = new NavRow(context);
+                    break;
+                case TYPE_MODE_TOGGLE:
                     view = new TextCell(context, getResourceProvider());
                     break;
-                case 1:
+                case TYPE_TOTAL:
+                    view = new TextCell(context, getResourceProvider());
+                    break;
+                case TYPE_TIMER_TOGGLE:
+                case TYPE_JOINED_CHATS:
+                    view = new TextCell(context, getResourceProvider());
+                    break;
+                case TYPE_DESC:
+                case TYPE_CHART_DESC:
+                case TYPE_EMPTY:
                     view = new TextInfoPrivacyCell(context);
                     break;
-                case 2:
+                case TYPE_CHART_HEADER:
                     view = new HeaderCell(context, getResourceProvider());
                     break;
-                case 6:
+                case TYPE_BAR_CHART:
                     view = new BarChartContainer(context);
                     break;
-                case 8:
+                case TYPE_HOURLY_CHART:
                     view = new HourlyChartContainer(context);
                     break;
-                case 9:
+                case TYPE_BOX_PLOT:
                     view = new BoxPlotContainer(context);
                     break;
-                case 10:
-                case 11:
-                    view = new TextCell(context, getResourceProvider());
+                case TYPE_WEEK_BARS:
+                    view = new WeekBarsView(context);
                     break;
-                case 7:
                 default:
                     view = new TextInfoPrivacyCell(context);
             }
@@ -363,169 +558,446 @@ public class ScreenTimeActivity extends BaseFragment {
         @Override
         public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
             int type = getItemViewType(position);
-            if (type == 0) {
+            TimeZone tz = TimeZone.getDefault();
+            Locale locale = Locale.getDefault();
+
+            if (type == TYPE_NAV_ROW) {
+                ((NavRow) holder.itemView).bind(
+                        weekMode,
+                        selectedDay,
+                        selectedWeekStart,
+                        todayKey,
+                        currentWeekStart,
+                        oldestStoredDay,
+                        locale,
+                        tz
+                );
+            } else if (type == TYPE_MODE_TOGGLE) {
                 TextCell cell = (TextCell) holder.itemView;
-                if (position == 0) {
-                    cell.setTextAndValue("Today's Total", ScreenTimeTracker.formatDuration(ScreenTimeTracker.getInstance().getTodayTotal()), true);
-                } else if (position == 1) {
-                    cell.setTextAndValue("This Week's Total", ScreenTimeTracker.formatDuration(ScreenTimeTracker.getInstance().getWeekTotalAll()), true);
+                String value = weekMode
+                        ? LocaleController.getString("ScreenTime_Week", R.string.ScreenTime_Week)
+                        : LocaleController.getString("ScreenTime_Day", R.string.ScreenTime_Day);
+                cell.setTextAndValue(
+                        LocaleController.getString("ScreenTime_View", R.string.ScreenTime_View),
+                        value,
+                        true
+                );
+            } else if (type == TYPE_TOTAL) {
+                TextCell cell = (TextCell) holder.itemView;
+                if (weekMode) {
+                    long total = ScreenTimeTracker.getInstance().getWeekTotalForKeys(
+                            ScreenTimeDateLogic.weekDayKeys(selectedWeekStart, locale, tz));
+                    cell.setTextAndValue(
+                            LocaleController.getString("ScreenTime_WeekTotal", R.string.ScreenTime_WeekTotal),
+                            ScreenTimeTracker.formatDuration(total),
+                            true
+                    );
+                } else {
+                    long total = ScreenTimeTracker.getInstance().getDayTotal(selectedDay);
+                    cell.setTextAndValue(
+                            LocaleController.getString("ScreenTime_DayTotal", R.string.ScreenTime_DayTotal),
+                            ScreenTimeTracker.formatDuration(total),
+                            true
+                    );
                 }
-            } else if (type == 10) {
+            } else if (type == TYPE_TIMER_TOGGLE) {
                 boolean globalTimer = ScreenTimeTracker.getInstance().isGlobalTimerEnabled();
-                ((TextCell) holder.itemView).setTextAndValue("Show timer in chat list", globalTimer ? "On" : "Off", true);
-            } else if (type == 11) {
-                // === HELLGRAM: show how many chats are joined ===
-                int[] counts = getMessagesController().getJoinedChatsCounts();
-                int total = counts[0];
-                ((TextCell) holder.itemView).setTextAndValue("Chats joined",
-                        total + " (" + counts[1] + " groups, " + counts[2] + " channels)", false);
-            } else if (type == 1) {
-                ((TextInfoPrivacyCell) holder.itemView).setText("Tap Today's Total or This Week's Total to see the per-chat breakdown. Tap a chat there to set a daily limit; you'll get a notification when the limit is reached.");
-            } else if (type == 2) {
-                if (position == 4) ((HeaderCell) holder.itemView).setText("Time per Chat");
-                else if (position == 7) ((HeaderCell) holder.itemView).setText("Hourly Distribution");
-                else if (position == 10) ((HeaderCell) holder.itemView).setText("Usage Spread");
-            } else if (type == 6) {
-                ((BarChartContainer) holder.itemView).setData(data, maxTime);
-            } else if (type == 8) {
-                ((HourlyChartContainer) holder.itemView).setData(hourlyTotal);
-            } else if (type == 9) {
-                ((BoxPlotContainer) holder.itemView).setData(boxPlot);
-            } else if (type == 7) {
-                if (position == 6) {
-                    ((TextInfoPrivacyCell) holder.itemView).setText("Bar chart comparing screen time across all chats today.");
-                } else if (position == 9) {
-                    ((TextInfoPrivacyCell) holder.itemView).setText("Screen time per hour of the day. Helps identify peak usage times.");
-                } else if (position == 12) {
-                    ((TextInfoPrivacyCell) holder.itemView).setText("Distribution of screen time across active hours. The box shows Q1–Q3 with the median marked in red. Whiskers show min and max.");
+                ((TextCell) holder.itemView).setTextAndValue(
+                        "Show timer in chat list",
+                        globalTimer ? "On" : "Off",
+                        true
+                );
+            } else if (type == TYPE_JOINED_CHATS) {
+                ((TextCell) holder.itemView).setTextAndValue(
+                        "Chats joined",
+                        joinedCounts[0] + " (" + joinedCounts[1] + " groups, " + joinedCounts[2] + " channels)",
+                        false
+                );
+            } else if (type == TYPE_DESC) {
+                if (weekMode) {
+                    ((TextInfoPrivacyCell) holder.itemView).setText(
+                            "Swipe or tap arrows to navigate weeks. Tap a day in the breakdown to view its details."
+                    );
+                } else {
+                    ((TextInfoPrivacyCell) holder.itemView).setText(
+                            "Swipe or tap arrows to navigate days. Tap Day's Total to see per-chat breakdown. Tap a chat there to set a daily limit."
+                    );
                 }
+            } else if (type == TYPE_CHART_HEADER) {
+                HeaderCell cell = (HeaderCell) holder.itemView;
+                // Determine which chart header this is by finding preceding chart types
+                int chartIndex = 0;
+                for (int i = 0; i < position; i++) {
+                    if (rowTypes[i] == TYPE_BAR_CHART || rowTypes[i] == TYPE_HOURLY_CHART || rowTypes[i] == TYPE_BOX_PLOT || rowTypes[i] == TYPE_WEEK_BARS) {
+                        chartIndex++;
+                    }
+                }
+                if (weekMode) {
+                    cell.setText(LocaleController.getString("ScreenTime_DailyBreakdown", R.string.ScreenTime_DailyBreakdown));
+                } else {
+                    if (chartIndex == 0) {
+                        cell.setText(LocaleController.getString("ScreenTime_TimePerChat", R.string.ScreenTime_TimePerChat));
+                    } else if (chartIndex == 1) {
+                        cell.setText(LocaleController.getString("ScreenTime_HourlyDistribution", R.string.ScreenTime_HourlyDistribution));
+                    } else {
+                        cell.setText(LocaleController.getString("ScreenTime_UsageSpread", R.string.ScreenTime_UsageSpread));
+                    }
+                }
+            } else if (type == TYPE_BAR_CHART) {
+                ((BarChartContainer) holder.itemView).setData(data, maxTime);
+            } else if (type == TYPE_HOURLY_CHART) {
+                ((HourlyChartContainer) holder.itemView).setData(hourlyTotal);
+            } else if (type == TYPE_BOX_PLOT) {
+                ((BoxPlotContainer) holder.itemView).setData(boxPlot);
+            } else if (type == TYPE_CHART_DESC) {
+                int chartIndex = 0;
+                for (int i = 0; i < position; i++) {
+                    if (rowTypes[i] == TYPE_BAR_CHART || rowTypes[i] == TYPE_HOURLY_CHART || rowTypes[i] == TYPE_BOX_PLOT || rowTypes[i] == TYPE_WEEK_BARS) {
+                        chartIndex++;
+                    }
+                }
+                if (weekMode) {
+                    ((TextInfoPrivacyCell) holder.itemView).setText(
+                            "Daily breakdown for the selected week. Tap a day to open its day view."
+                    );
+                } else {
+                    if (chartIndex == 0) {
+                        ((TextInfoPrivacyCell) holder.itemView).setText(
+                                "Bar chart comparing screen time across all chats for the selected day."
+                        );
+                    } else if (chartIndex == 1) {
+                        ((TextInfoPrivacyCell) holder.itemView).setText(
+                                "Screen time per hour of the day. Helps identify peak usage times."
+                        );
+                    } else {
+                        ((TextInfoPrivacyCell) holder.itemView).setText(
+                                "Distribution of screen time across active hours. The box shows Q1–Q3 with the median marked in red. Whiskers show min and max."
+                        );
+                    }
+                }
+            } else if (type == TYPE_WEEK_BARS) {
+                ((WeekBarsView) holder.itemView).bind(
+                        selectedWeekStart,
+                        locale,
+                        tz,
+                        ScreenTimeTracker.getInstance(),
+                        dayKey -> {
+                            weekMode = false;
+                            selectedDay = dayKey;
+                            rebuildAndRefresh();
+                        }
+                );
+            } else if (type == TYPE_EMPTY) {
+                ((TextInfoPrivacyCell) holder.itemView).setText(
+                        LocaleController.getString("ScreenTime_NoDataForDay", R.string.ScreenTime_NoDataForDay)
+                );
             }
         }
     }
 
-    // =================== Chat row ===================
+    // =================== Nav Row ===================
 
-    private class ChatTimeCell extends FrameLayout {
-        private final BackupImageView avatarImageView;
-        private final AvatarDrawable avatarDrawable;
-        private final TextView nameText;
-        private final TextView valueText;
-        private final View progressView;
-        private final TextView limitText;
-        private long dialogId;
-        private long ms;
-        private long maxMs;
-        private boolean weekly; // === WEEKLY STATS === (don't apply live today-time updates)
+    private class NavRow extends LinearLayout {
+        private ImageView prevArrow;
+        private TextView titleView;
+        private TextView todayShortcut;
+        private ImageView nextArrow;
+        private boolean isWeekMode;
+        private String selectedDay;
+        private String selectedWeekStart;
+        private String todayKey;
+        private String currentWeekStart;
+        private String oldestStoredDay;
+        private Locale locale;
+        private TimeZone tz;
 
-        public ChatTimeCell(Context context) {
+        public NavRow(Context context) {
             super(context);
-            setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(10), AndroidUtilities.dp(16), AndroidUtilities.dp(10));
-            setBackground(Theme.getSelectorDrawable(Theme.getColor(Theme.key_listSelector), false));
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(12), AndroidUtilities.dp(16), AndroidUtilities.dp(12));
+            setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+            // Force LTR for arrow direction stability in RTL
+            setLayoutDirection(LAYOUT_DIRECTION_LTR);
 
-            avatarDrawable = new AvatarDrawable();
-            avatarImageView = new BackupImageView(context);
-            avatarImageView.setRoundRadius(AndroidUtilities.dp(20));
-            addView(avatarImageView, LayoutHelper.createFrame(40, 40, Gravity.TOP | Gravity.LEFT, 0, 0, 0, 0));
+            prevArrow = new ImageView(context);
+            prevArrow.setImageResource(R.drawable.ic_ab_back);
+            prevArrow.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            prevArrow.setColorFilter(Theme.getColor(Theme.key_actionBarDefaultIcon));
+            prevArrow.setOnClickListener(v -> navigatePrev());
+            prevArrow.setPadding(AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4), 0);
+            addView(prevArrow, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
 
-            nameText = new TextView(context);
-            nameText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-            nameText.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-            nameText.setMaxLines(1);
-            nameText.setEllipsize(TextUtils.TruncateAt.END);
-            // Force LTR + left alignment so Persian/Arabic chat names stay on the left
-            nameText.setTextDirection(View.TEXT_DIRECTION_LTR);
-            nameText.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
-            addView(nameText, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 52, 2, 0, 0));
+            titleView = new TextView(context);
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            titleView.setGravity(Gravity.CENTER);
+            titleView.setSingleLine(true);
+            titleView.setEllipsize(TextUtils.TruncateAt.END);
+            addView(titleView, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 12, 0, 12, 0));
 
-            valueText = new TextView(context);
-            valueText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-            valueText.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2));
-            valueText.setGravity(Gravity.RIGHT);
-            addView(valueText, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.RIGHT, 0, 4, 0, 0));
+            todayShortcut = new TextView(context);
+            todayShortcut.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            todayShortcut.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
+            todayShortcut.setGravity(Gravity.CENTER);
+            todayShortcut.setOnClickListener(v -> navigateToToday());
+            todayShortcut.setPadding(AndroidUtilities.dp(8), 0, AndroidUtilities.dp(8), 0);
+            todayShortcut.setVisibility(GONE);
+            addView(todayShortcut, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
 
-            progressView = new View(context) {
-                @Override
-                public void setScaleX(float scale) {
-                    setPivotX(0);
-                    super.setScaleX(scale);
+            nextArrow = new ImageView(context);
+            nextArrow.setImageResource(R.drawable.ic_ab_back);
+            nextArrow.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            nextArrow.setColorFilter(Theme.getColor(Theme.key_actionBarDefaultIcon));
+            nextArrow.setScaleX(-1); // mirror to point right
+            nextArrow.setOnClickListener(v -> navigateNext());
+            nextArrow.setPadding(AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4), 0);
+            addView(nextArrow, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
+        }
+
+        public void bind(boolean weekMode, String selectedDay, String selectedWeekStart,
+                         String todayKey, String currentWeekStart, String oldestStoredDay,
+                         Locale locale, TimeZone tz) {
+            this.isWeekMode = weekMode;
+            this.selectedDay = selectedDay;
+            this.selectedWeekStart = selectedWeekStart;
+            this.todayKey = todayKey;
+            this.currentWeekStart = currentWeekStart;
+            this.oldestStoredDay = oldestStoredDay;
+            this.locale = locale;
+            this.tz = tz;
+            updateTitleAndArrows();
+        }
+
+        private void updateTitleAndArrows() {
+            if (isWeekMode) {
+                String label = ScreenTimeDateLogic.formatWeekRange(selectedWeekStart, locale, tz);
+                if (selectedWeekStart.equals(currentWeekStart)) {
+                    label = LocaleController.getString("ScreenTime_ThisWeek", R.string.ScreenTime_ThisWeek);
                 }
-            };
-            progressView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
-            addView(progressView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 3, Gravity.TOP | Gravity.LEFT, 52, 24, 0, 0));
+                titleView.setText(label);
+                todayShortcut.setText(LocaleController.getString("ScreenTime_ThisWeek", R.string.ScreenTime_ThisWeek));
+                todayShortcut.setVisibility(selectedWeekStart.equals(currentWeekStart) ? GONE : VISIBLE);
 
-            limitText = new TextView(context);
-            limitText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-            limitText.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2));
-            limitText.setVisibility(View.GONE);
-            addView(limitText, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 52, 30, 0, 0));
-        }
+                // Prev week enabled if week before oldest stored week
+                boolean prevEnabled = true;
+                if (oldestStoredDay != null) {
+                    String oldestWeekStart = ScreenTimeDateLogic.weekStartKey(oldestStoredDay, locale, tz);
+                    prevEnabled = !selectedWeekStart.equals(oldestWeekStart);
+                }
+                prevArrow.setEnabled(prevEnabled);
+                prevArrow.setAlpha(prevEnabled ? 1f : 0.3f);
 
-        public void setWeekly(boolean isWeekly) {
-            this.weekly = isWeekly;
-        }
-
-        public void setData(long dialogId, String name, long ms, long maxMs) {
-            this.dialogId = dialogId;
-            this.ms = ms;
-            this.maxMs = maxMs;
-
-            nameText.setText(name);
-            valueText.setText(ScreenTimeTracker.formatDuration(ms));
-
-            if (dialogId == OTHER_DIALOG_ID) {
-                // "Other" row: no avatar, no limit
-                avatarImageView.setVisibility(View.GONE);
-                limitText.setVisibility(View.GONE);
-                float ratio = maxMs > 0 ? (float) ms / maxMs : 0;
-                progressView.setScaleX(Math.max(0.02f, ratio));
+                // Next week enabled if not current week
+                boolean nextEnabled = !selectedWeekStart.equals(currentWeekStart);
+                nextArrow.setEnabled(nextEnabled);
+                nextArrow.setAlpha(nextEnabled ? 1f : 0.3f);
             } else {
-                avatarImageView.setVisibility(View.VISIBLE);
-                TLRPC.User user = getUser(dialogId);
-                TLRPC.Chat chat = getChat(dialogId);
-                if (user != null) {
-                    avatarDrawable.setInfo(getCurrentAccount(), user);
-                    avatarImageView.setForUserOrChat(user, avatarDrawable);
-                } else if (chat != null) {
-                    avatarDrawable.setInfo(getCurrentAccount(), chat);
-                    avatarImageView.setForUserOrChat(chat, avatarDrawable);
-                }
-
-                float ratio = maxMs > 0 ? (float) ms / maxMs : 0;
-                progressView.setScaleX(Math.max(0.02f, ratio));
-
-                long limit = ScreenTimeTracker.getInstance().getLimit(dialogId);
-                if (limit > 0 && !weekly) {
-                    limitText.setVisibility(View.VISIBLE);
-                    String limitStr = "Limit: " + ScreenTimeTracker.formatDuration(limit);
-                    if (ms >= limit) {
-                        limitText.setTextColor(Theme.getColor(Theme.key_text_RedBold));
-                        limitStr += " — Reached!";
-                    } else {
-                        limitText.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2));
-                        long remaining = limit - ms;
-                        limitStr += " (" + ScreenTimeTracker.formatDuration(remaining) + " left)";
-                    }
-                    limitText.setText(limitStr);
+                // Day mode
+                String label;
+                if (selectedDay.equals(todayKey)) {
+                    label = LocaleController.getString("ScreenTime_Today", R.string.ScreenTime_Today);
                 } else {
-                    limitText.setVisibility(View.GONE);
+                    label = ScreenTimeDateLogic.formatDayHuman(selectedDay, locale, tz);
                 }
+                titleView.setText(label);
+                todayShortcut.setText(LocaleController.getString("ScreenTime_Today", R.string.ScreenTime_Today));
+                todayShortcut.setVisibility(selectedDay.equals(todayKey) ? GONE : VISIBLE);
+
+                // Prev day enabled if not oldest
+                boolean prevEnabled = oldestStoredDay == null || !selectedDay.equals(oldestStoredDay);
+                prevArrow.setEnabled(prevEnabled);
+                prevArrow.setAlpha(prevEnabled ? 1f : 0.3f);
+
+                // Next day enabled if not today
+                boolean nextEnabled = !selectedDay.equals(todayKey);
+                nextArrow.setEnabled(nextEnabled);
+                nextArrow.setAlpha(nextEnabled ? 1f : 0.3f);
             }
         }
 
-        public void updateLiveTime() {
-            if (weekly) {
-                return;
+        private void navigatePrev() {
+            if (isWeekMode) {
+                selectedWeekStart = ScreenTimeDateLogic.addWeeks(selectedWeekStart, -1, tz);
+            } else {
+                selectedDay = ScreenTimeDateLogic.addDays(selectedDay, -1, tz);
             }
-            if (dialogId == 0) return;
-            if (dialogId == OTHER_DIALOG_ID) {
-                // Show live "Other" time if app is in foreground and not in a chat
-                long liveMs = ScreenTimeTracker.getInstance().getOtherTimeToday();
-                valueText.setText(ScreenTimeTracker.formatDuration(liveMs));
-                return;
+            ScreenTimeActivity.this.weekMode = isWeekMode;
+            ScreenTimeActivity.this.selectedDay = selectedDay;
+            ScreenTimeActivity.this.selectedWeekStart = selectedWeekStart;
+            ScreenTimeActivity.this.refreshData();
+        }
+
+        private void navigateNext() {
+            if (isWeekMode) {
+                if (!selectedWeekStart.equals(currentWeekStart)) {
+                    selectedWeekStart = ScreenTimeDateLogic.addWeeks(selectedWeekStart, 1, tz);
+                }
+            } else {
+                if (!selectedDay.equals(todayKey)) {
+                    selectedDay = ScreenTimeDateLogic.addDays(selectedDay, 1, tz);
+                }
             }
-            if (ScreenTimeTracker.getInstance().isTimerVisible(dialogId)) {
-                long liveMs = ScreenTimeTracker.getInstance().getLiveChatTime(dialogId);
-                valueText.setText(ScreenTimeTracker.formatDuration(liveMs));
+            ScreenTimeActivity.this.weekMode = isWeekMode;
+            ScreenTimeActivity.this.selectedDay = selectedDay;
+            ScreenTimeActivity.this.selectedWeekStart = selectedWeekStart;
+            ScreenTimeActivity.this.refreshData();
+        }
+
+        private void navigateToToday() {
+            if (isWeekMode) {
+                ScreenTimeActivity.this.weekMode = false;
+                ScreenTimeActivity.this.selectedDay = todayKey;
+            } else {
+                ScreenTimeActivity.this.selectedDay = todayKey;
+            }
+            ScreenTimeActivity.this.refreshData();
+        }
+    }
+
+    // =================== Week Bars View ===================
+
+    private class WeekBarsView extends View {
+        private String weekStart;
+        private Locale locale;
+        private TimeZone tz;
+        private ScreenTimeTracker tracker;
+        private DayClickListener onDayClick;
+        private String[] dayKeys;
+        private long[] dayTotals;
+        private long maxDayTotal = 1;
+        private int barHeight = AndroidUtilities.dp(160);
+        private int labelHeight = AndroidUtilities.dp(24);
+        private int paddingTop = AndroidUtilities.dp(12);
+        private int paddingBottom = AndroidUtilities.dp(12);
+        private int paddingLeft = AndroidUtilities.dp(16);
+        private int paddingRight = AndroidUtilities.dp(16);
+        private int activeBar = -1;
+
+        public interface DayClickListener {
+            void onDayClick(String dayKey);
+        }
+
+        public WeekBarsView(Context context) {
+            super(context);
+            setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        }
+
+        public void bind(String weekStart, Locale locale, TimeZone tz,
+                         ScreenTimeTracker tracker,
+                         DayClickListener onDayClick) {
+            this.weekStart = weekStart;
+            this.locale = locale;
+            this.tz = tz;
+            this.tracker = tracker;
+            this.onDayClick = onDayClick;
+            this.dayKeys = ScreenTimeDateLogic.weekDayKeys(weekStart, locale, tz);
+            this.dayTotals = new long[7];
+            maxDayTotal = 1;
+            for (int i = 0; i < 7; i++) {
+                dayTotals[i] = tracker.getDayTotal(dayKeys[i]);
+                if (dayTotals[i] > maxDayTotal) {
+                    maxDayTotal = dayTotals[i];
+                }
+            }
+            invalidate();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            setMeasuredDimension(
+                    MeasureSpec.getSize(widthMeasureSpec),
+                    barHeight + labelHeight + paddingTop + paddingBottom
+            );
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (event.getAction() == MotionEvent.ACTION_UP && onDayClick != null) {
+                int w = getWidth();
+                int barAreaW = w - paddingLeft - paddingRight;
+                float x = event.getX() - paddingLeft;
+                if (x >= 0 && x < barAreaW) {
+                    int index = (int) (x * 7 / barAreaW);
+                    if (index >= 0 && index < 7) {
+                        onDayClick.onDayClick(dayKeys[index]);
+                        return true;
+                    }
+                }
+            }
+            return super.onTouchEvent(event);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (dayKeys == null) return;
+
+            int w = getWidth();
+            int h = getHeight();
+            int chartW = w - paddingLeft - paddingRight;
+            int chartH = barHeight;
+            int chartTop = paddingTop;
+            int chartBottom = chartTop + chartH;
+
+            float barWidth = chartW / 7f;
+            float barGap = barWidth * 0.15f;
+            float actualBarW = barWidth - barGap;
+
+            Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            barPaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
+            Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            textPaint.setTextSize(AndroidUtilities.dp(10));
+            textPaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2));
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            // textPaint.setTextDirection(Paint.TextDirection.LTR); // API 29+
+
+            Calendar cal = Calendar.getInstance(tz, locale);
+            SimpleDateFormat dayFmt = new SimpleDateFormat("E", locale);
+            dayFmt.setTimeZone(tz);
+
+            for (int i = 0; i < 7; i++) {
+                float left = paddingLeft + i * barWidth + barGap / 2f;
+                float right = left + actualBarW;
+
+                // Day label
+                try {
+                    cal.setTime(ScreenTimeDateLogic.parseDayKey(dayKeys[i], tz));
+                    String label = dayFmt.format(cal.getTime()).substring(0, 1).toUpperCase(locale);
+                    canvas.drawText(label, left + actualBarW / 2f, h - paddingBottom - AndroidUtilities.dp(2), textPaint);
+                } catch (Exception ignored) {}
+
+                // Bar
+                float ratio = maxDayTotal > 0 ? (float) dayTotals[i] / maxDayTotal : 0;
+                float barH = ratio * chartH;
+                float top = chartBottom - barH;
+                float bottom = chartBottom;
+
+                if (barH > 0) {
+                    int color = Theme.getColor(Theme.key_windowBackgroundWhiteBlueText);
+                    LinearGradient gradient = new LinearGradient(left, top, left, bottom, color, 0xFF4FC3F7, Shader.TileMode.CLAMP);
+                    barPaint.setShader(gradient);
+                    RectF rect = new RectF(left, top, right, bottom);
+                    canvas.drawRoundRect(rect, AndroidUtilities.dp(2), AndroidUtilities.dp(2), barPaint);
+                    barPaint.setShader(null);
+                }
+
+                // Value on top if tall enough
+                if (barH > AndroidUtilities.dp(24)) {
+                    String valStr = ScreenTimeTracker.formatDurationShort(dayTotals[i]);
+                    float textW = textPaint.measureText(valStr);
+                    canvas.drawText(valStr, left + actualBarW / 2f, top - AndroidUtilities.dp(2), textPaint);
+                }
+
+                // Highlight today
+                if (dayKeys[i].equals(todayKey)) {
+                    Paint todayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    todayPaint.setStyle(Paint.Style.STROKE);
+                    todayPaint.setStrokeWidth(AndroidUtilities.dp(1.5f));
+                    todayPaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
+                    RectF rect = new RectF(left - AndroidUtilities.dp(2), top - AndroidUtilities.dp(2), right + AndroidUtilities.dp(2), bottom + AndroidUtilities.dp(2));
+                    canvas.drawRoundRect(rect, AndroidUtilities.dp(2), AndroidUtilities.dp(2), todayPaint);
+                }
             }
         }
     }
@@ -552,13 +1024,13 @@ public class ScreenTimeActivity extends BaseFragment {
             int w = MeasureSpec.getSize(widthMeasureSpec);
             int h = AndroidUtilities.dp(240);
             super.onMeasure(
-                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+                    MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
             );
             int pad = AndroidUtilities.dp(16);
             chartView.measure(
-                MeasureSpec.makeMeasureSpec(w - pad * 2, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(h - AndroidUtilities.dp(8), MeasureSpec.EXACTLY)
+                    MeasureSpec.makeMeasureSpec(w - pad * 2, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h - AndroidUtilities.dp(8), MeasureSpec.EXACTLY)
             );
         }
 
@@ -693,13 +1165,13 @@ public class ScreenTimeActivity extends BaseFragment {
             int w = MeasureSpec.getSize(widthMeasureSpec);
             int h = AndroidUtilities.dp(240);
             super.onMeasure(
-                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+                    MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
             );
             int pad = AndroidUtilities.dp(16);
             chartView.measure(
-                MeasureSpec.makeMeasureSpec(w - pad * 2, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(h - AndroidUtilities.dp(8), MeasureSpec.EXACTLY)
+                    MeasureSpec.makeMeasureSpec(w - pad * 2, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h - AndroidUtilities.dp(8), MeasureSpec.EXACTLY)
             );
         }
 
@@ -835,14 +1307,14 @@ public class ScreenTimeActivity extends BaseFragment {
             int w = MeasureSpec.getSize(widthMeasureSpec);
             int h = AndroidUtilities.dp(220);
             super.onMeasure(
-                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+                    MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
             );
             if (boxPlotView != null) {
                 int pad = AndroidUtilities.dp(16);
                 boxPlotView.measure(
-                    MeasureSpec.makeMeasureSpec(w - pad * 2, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(h - AndroidUtilities.dp(8), MeasureSpec.EXACTLY)
+                        MeasureSpec.makeMeasureSpec(w - pad * 2, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(h - AndroidUtilities.dp(8), MeasureSpec.EXACTLY)
                 );
             }
         }

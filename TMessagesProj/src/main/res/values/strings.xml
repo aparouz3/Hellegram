@@ -12193,4 +12193,19 @@
     <string name="AdsInfoCompactLaunchTitle">Easy to Launch</string>
     <string name="AdsInfoCompactLaunchText">Anyone can launch ads — even with minimal budgets.</string>
     <string name="AdsInfoCompactButton">Launch your Ad</string>
+
+    <!-- Screen Time -->
+    <string name="ScreenTime_Title">Screen Time</string>
+    <string name="ScreenTime_Day">Day</string>
+    <string name="ScreenTime_Week">Week</string>
+    <string name="ScreenTime_Today">Today</string>
+    <string name="ScreenTime_ThisWeek">This Week</string>
+    <string name="ScreenTime_NoDataForDay">No screen time recorded for this day.</string>
+    <string name="ScreenTime_DailyBreakdown">Daily Breakdown</string>
+    <string name="ScreenTime_TimePerChat">Time per Chat</string>
+    <string name="ScreenTime_HourlyDistribution">Hourly Distribution</string>
+    <string name="ScreenTime_UsageSpread">Usage Spread</string>
+    <string name="ScreenTime_DayTotal">Day's Total</string>
+    <string name="ScreenTime_WeekTotal">Week's Total</string>
+    <string name="ScreenTime_View">View</string>
 </resources>

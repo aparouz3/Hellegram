@@ -14,13 +14,17 @@ import android.content.SharedPreferences;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TimeZone;
 
 public class ScreenTimeTracker {
+
+    private static final int SCHEMA_VERSION = 2;
 
     private static ScreenTimeTracker instance;
     private final SharedPreferences prefs;
@@ -32,7 +36,7 @@ public class ScreenTimeTracker {
     private boolean tracking = false;
     private boolean otherTracking = false;
     private long otherStartTime = 0;
-    private boolean appInBackground = false; // === SCREEN_TIME_FIX === (don't count background time)
+    private boolean appInBackground = false;
 
     private final Set<Long> alreadyAlerted = new HashSet<>();
 
@@ -41,16 +45,23 @@ public class ScreenTimeTracker {
     }
     private LimitReachedListener limitListener;
 
-    public static boolean antiDeleteEnabled = false; // === ANTI_DELETE === (persisted in timerPrefs below)
+    public static boolean antiDeleteEnabled = false;
 
     private ScreenTimeTracker() {
         prefs = ApplicationLoader.applicationContext.getSharedPreferences("screentime", Context.MODE_PRIVATE);
         limitPrefs = ApplicationLoader.applicationContext.getSharedPreferences("screentime_limits", Context.MODE_PRIVATE);
         timerPrefs = ApplicationLoader.applicationContext.getSharedPreferences("screentime_timer", Context.MODE_PRIVATE);
         antiDeleteEnabled = timerPrefs.getBoolean("anti_delete_enabled", false);
-    }
 
-    // ===== Anti-Delete =====
+        // Schema migration
+        int version = prefs.getInt("schema_version", 1);
+        if (version < SCHEMA_VERSION) {
+            // v1 -> v2: keys already per-day; no transformation needed
+            prefs.edit().putInt("schema_version", SCHEMA_VERSION).apply();
+        }
+
+        pruneIfNeeded();
+    }
 
     public boolean isAntiDeleteEnabled() {
         return antiDeleteEnabled;
@@ -73,24 +84,56 @@ public class ScreenTimeTracker {
         return instance;
     }
 
+    // ===== Pruning =====
+
+    private void pruneIfNeeded() {
+        long now = System.currentTimeMillis();
+        String today = ScreenTimeDateLogic.todayKey(TimeZone.getDefault());
+        String lastPrune = prefs.getString("last_prune_day", "");
+        if (today.equals(lastPrune)) return;
+
+        String cutoff = ScreenTimeDateLogic.retentionCutoffDayKey(TimeZone.getDefault(), 31);
+        SharedPreferences.Editor editor = prefs.edit();
+        for (String key : prefs.getAll().keySet()) {
+            if (key.length() >= 8 && key.substring(0, 8).matches("\\d{8}")) {
+                if (key.substring(0, 8).compareTo(cutoff) < 0) {
+                    editor.remove(key);
+                }
+            }
+        }
+        editor.putString("last_prune_day", today);
+        editor.apply();
+    }
+
+    // ===== Day keys =====
+
+    private String dayKey(long timeMillis) {
+        return ScreenTimeDateLogic.dayKey(timeMillis, TimeZone.getDefault());
+    }
+
     private String todayKey() {
-        return new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
+        return ScreenTimeDateLogic.todayKey(TimeZone.getDefault());
     }
 
-    private String chatDayKey(long dialogId) {
-        return todayKey() + "_" + dialogId;
+    private String chatDayKey(String dayKey, long dialogId) {
+        return dayKey + "_" + dialogId;
     }
 
-    private String hourKey(long dialogId, int hour) {
-        return todayKey() + "_h" + hour + "_" + dialogId;
+    private String hourKey(String dayKey, long dialogId, int hour) {
+        return dayKey + "_h" + hour + "_" + dialogId;
     }
 
-    private String hourTotalKey(int hour) {
-        return todayKey() + "_hour" + hour;
+    private String hourTotalKey(String dayKey, int hour) {
+        return dayKey + "_hour" + hour;
     }
+
+    private String msgCountKey(String dayKey, long dialogId) {
+        return dayKey + "_msgcount_" + dialogId;
+    }
+
+    // ===== Chat tracking =====
 
     public void onChatResumed(long dialogId) {
-        // Pause "other" tracking if active (user entered a chat)
         if (otherTracking) {
             flushOther();
             otherTracking = false;
@@ -99,44 +142,29 @@ public class ScreenTimeTracker {
         currentDialogId = dialogId;
         currentStartTime = System.currentTimeMillis();
         tracking = true;
-        appInBackground = false; // === SCREEN_TIME_FIX === (we're foreground again)
+        appInBackground = false;
+        pruneIfNeeded(); // once per day
     }
 
     public void onChatPaused(long dialogId) {
         flushCurrent();
-        // === SCREEN_TIME_FIX ===
-        // App went to background (lock screen, home, another app): LaunchActivity.onPause
-        // runs BEFORE ChatActivity.onPause, so appInBackground is already true here.
-        // MUST be checked FIRST — otherwise the chat-switch guard below would
-        // return early and leave tracking running while the app is in background.
         if (appInBackground) {
             tracking = false;
             currentDialogId = 0;
             return;
         }
-        // === SCREEN_TIME_FIX ===
-        // When a new chat replaces this one (e.g. opening channel comments opens
-        // another ChatActivity), the old ChatActivity's onPause fires right after
-        // the new one's onResume. Detect that by comparing dialog IDs: if the chat
-        // being paused is NOT the one currently tracked, a newer chat already
-        // resumed on top — keep tracking it instead of stopping and falling back
-        // to "Other".
         if (dialogId != currentDialogId) {
             return;
         }
         tracking = false;
         currentDialogId = 0;
-        // When chat is paused, user returns to non-chat UI → start "other" tracking
         onOtherResumed();
     }
 
     // ===== Other (non-chat) screen time tracking =====
-    // Called when the app is in foreground but user is NOT in a chat
-    // (e.g. dialog list, settings, profile, etc.)
 
     public void onOtherResumed() {
-        appInBackground = false; // === SCREEN_TIME_FIX ===
-        // If chat tracking was active, flush it first
+        appInBackground = false;
         if (tracking) {
             flushCurrent();
             tracking = false;
@@ -150,10 +178,6 @@ public class ScreenTimeTracker {
 
     public void onOtherPaused() {
         appInBackground = true;
-        // === SCREEN_TIME_FIX ===
-        // Stop chat tracking too, not just "other": if ChatActivity.onPause
-        // doesn't run (edge cases), tracking would stay active and the whole
-        // background period would be flushed into the last chat on next resume.
         flushCurrent();
         flushOther();
         tracking = false;
@@ -166,39 +190,27 @@ public class ScreenTimeTracker {
             long now = System.currentTimeMillis();
             long elapsed = now - otherStartTime;
             if (elapsed > 0 && elapsed < 86400000L) {
-                String key = todayKey() + "_other";
-                long existing = prefs.getLong(key, 0);
-                prefs.edit().putLong(key, existing + elapsed).apply();
-                // Distribute across hours too
-                recordHourlyOther(otherStartTime, now, elapsed);
+                flushOtherRange(otherStartTime, now, elapsed);
             }
         }
         otherStartTime = System.currentTimeMillis();
     }
 
-    private void recordHourlyOther(long start, long end, long elapsed) {
-        SharedPreferences.Editor editor = prefs.edit();
-        int startHour = Integer.parseInt(new SimpleDateFormat("HH", Locale.US).format(new Date(start)));
-        int endHour = Integer.parseInt(new SimpleDateFormat("HH", Locale.US).format(new Date(end)));
-        if (startHour == endHour) {
-            editor.putLong(hourTotalKey(startHour), prefs.getLong(hourTotalKey(startHour), 0) + elapsed);
-        } else {
-            long remaining = elapsed;
-            long cur = start;
-            while (remaining > 0 && cur < end) {
-                int hour = Integer.parseInt(new SimpleDateFormat("HH", Locale.US).format(new Date(cur)));
-                long hourEnd = (cur / 3600000L + 1) * 3600000L;
-                long chunk = Math.min(remaining, hourEnd - cur);
-                if (chunk > 0) {
-                    editor.putLong(hourTotalKey(hour), prefs.getLong(hourTotalKey(hour), 0) + chunk);
-                    remaining -= chunk;
-                    cur += chunk;
-                } else {
-                    break;
-                }
+    private void flushOtherRange(long start, long end, long elapsed) {
+        long segStart = start;
+        while (segStart < end) {
+            String dayKey = dayKey(segStart);
+            long segEnd = ScreenTimeDateLogic.dayEndMillis(dayKey, TimeZone.getDefault());
+            long chunkEnd = Math.min(end, segEnd);
+            long chunk = chunkEnd - segStart;
+            if (chunk > 0) {
+                String key = dayKey + "_other";
+                long newTotal = prefs.getLong(key, 0) + chunk;
+                prefs.edit().putLong(key, newTotal).apply();
+                recordHourlyOther(dayKey, segStart, chunkEnd, chunk);
             }
+            segStart = chunkEnd;
         }
-        editor.apply();
     }
 
     public long getOtherTimeToday() {
@@ -209,63 +221,92 @@ public class ScreenTimeTracker {
         return prefs.getLong(todayKey() + "_other", 0);
     }
 
+    public long getOtherTimeForDay(String dayKey) {
+        if (todayKey().equals(dayKey)) {
+            return getOtherTimeToday();
+        }
+        return prefs.getLong(dayKey + "_other", 0);
+    }
+
     private void flushCurrent() {
         if (tracking && currentDialogId != 0 && currentStartTime > 0) {
             long now = System.currentTimeMillis();
             long elapsed = now - currentStartTime;
             if (elapsed > 0 && elapsed < 86400000L) {
-                String key = chatDayKey(currentDialogId);
-                long existing = prefs.getLong(key, 0);
-                // BUG FIX: do NOT cap at limit — keep counting! The limit is just for notification
-                long newTotal = existing + elapsed;
-                prefs.edit().putLong(key, newTotal).apply();
-
-                // Distribute elapsed time across hours
-                recordHourly(currentDialogId, currentStartTime, now, elapsed);
-
-                checkLimit(currentDialogId, newTotal);
+                long segStart = currentStartTime;
+                while (segStart < now) {
+                    String dayKey = dayKey(segStart);
+                    long segEnd = ScreenTimeDateLogic.dayEndMillis(dayKey, TimeZone.getDefault());
+                    long chunkEnd = Math.min(now, segEnd);
+                    long chunk = chunkEnd - segStart;
+                    if (chunk > 0) {
+                        String key = chatDayKey(dayKey, currentDialogId);
+                        long newTotal = prefs.getLong(key, 0) + chunk;
+                        prefs.edit().putLong(key, newTotal).apply();
+                        recordHourly(dayKey, currentDialogId, segStart, chunkEnd, chunk);
+                        checkLimit(currentDialogId, newTotal);
+                    }
+                    segStart = chunkEnd;
+                }
             }
         }
         currentStartTime = System.currentTimeMillis();
     }
 
-    /**
-     * Get the live elapsed time for the current chat (including un-flushed time).
-     */
     public long getLiveChatTime(long dialogId) {
-        long base = prefs.getLong(chatDayKey(dialogId), 0);
+        long base = prefs.getLong(chatDayKey(todayKey(), dialogId), 0);
         if (tracking && currentDialogId == dialogId && currentStartTime > 0) {
-            base += (System.currentTimeMillis() - currentStartTime);
+            long now = System.currentTimeMillis();
+            String dayStartKey = todayKey();
+            long dayStart = ScreenTimeDateLogic.dayStartMillis(dayStartKey, TimeZone.getDefault());
+            long liveStart = Math.max(currentStartTime, dayStart);
+            if (now > liveStart) {
+                base += (now - liveStart);
+            }
         }
         return base;
     }
 
-    /**
-     * Record time across hourly buckets. Handles sessions spanning multiple hours.
-     */
-    private void recordHourly(long dialogId, long start, long end, long elapsed) {
-        int startHour = Integer.parseInt(new SimpleDateFormat("HH", Locale.US).format(new Date(start)));
-        int endHour = Integer.parseInt(new SimpleDateFormat("HH", Locale.US).format(new Date(end)));
+    // ===== Hourly recording =====
 
+    private void recordHourly(String dayKey, long dialogId, long start, long end, long elapsed) {
         SharedPreferences.Editor editor = prefs.edit();
-        if (startHour == endHour) {
-            editor.putLong(hourKey(dialogId, startHour), prefs.getLong(hourKey(dialogId, startHour), 0) + elapsed);
-            editor.putLong(hourTotalKey(startHour), prefs.getLong(hourTotalKey(startHour), 0) + elapsed);
-        } else {
-            long remaining = elapsed;
-            long cur = start;
-            while (remaining > 0 && cur < end) {
-                int hour = Integer.parseInt(new SimpleDateFormat("HH", Locale.US).format(new Date(cur)));
-                long hourEnd = (cur / 3600000L + 1) * 3600000L;
-                long chunk = Math.min(remaining, hourEnd - cur);
-                if (chunk > 0) {
-                    editor.putLong(hourKey(dialogId, hour), prefs.getLong(hourKey(dialogId, hour), 0) + chunk);
-                    editor.putLong(hourTotalKey(hour), prefs.getLong(hourTotalKey(hour), 0) + chunk);
-                    remaining -= chunk;
-                    cur += chunk;
-                } else {
-                    break;
-                }
+        long cur = start;
+        long remaining = elapsed;
+        while (remaining > 0 && cur < end) {
+            Calendar cal = Calendar.getInstance(TimeZone.getDefault());
+            cal.setTimeInMillis(cur);
+            int hour = cal.get(Calendar.HOUR_OF_DAY);
+            long hourEnd = ScreenTimeDateLogic.dayStartMillis(dayKey, TimeZone.getDefault()) + (hour + 1) * 3600000L;
+            long chunk = Math.min(remaining, hourEnd - cur);
+            if (chunk > 0) {
+                editor.putLong(hourKey(dayKey, dialogId, hour), prefs.getLong(hourKey(dayKey, dialogId, hour), 0) + chunk);
+                editor.putLong(hourTotalKey(dayKey, hour), prefs.getLong(hourTotalKey(dayKey, hour), 0) + chunk);
+                remaining -= chunk;
+                cur += chunk;
+            } else {
+                break;
+            }
+        }
+        editor.apply();
+    }
+
+    private void recordHourlyOther(String dayKey, long start, long end, long elapsed) {
+        SharedPreferences.Editor editor = prefs.edit();
+        long cur = start;
+        long remaining = elapsed;
+        while (remaining > 0 && cur < end) {
+            Calendar cal = Calendar.getInstance(TimeZone.getDefault());
+            cal.setTimeInMillis(cur);
+            int hour = cal.get(Calendar.HOUR_OF_DAY);
+            long hourEnd = ScreenTimeDateLogic.dayStartMillis(dayKey, TimeZone.getDefault()) + (hour + 1) * 3600000L;
+            long chunk = Math.min(remaining, hourEnd - cur);
+            if (chunk > 0) {
+                editor.putLong(hourTotalKey(dayKey, hour), prefs.getLong(hourTotalKey(dayKey, hour), 0) + chunk);
+                remaining -= chunk;
+                cur += chunk;
+            } else {
+                break;
             }
         }
         editor.apply();
@@ -362,14 +403,27 @@ public class ScreenTimeTracker {
         alreadyAlerted.remove(dialogId);
     }
 
-    // ===== Message counts (per chat, per day) =====
-
-    private String msgCountKey(long dialogId) {
-        return todayKey() + "_msgcount_" + dialogId;
+    public String getOldestStoredDay() {
+        String oldest = null;
+        for (String key : prefs.getAll().keySet()) {
+            if (key.length() >= 8 && key.substring(0, 8).matches("\\d{8}")) {
+                String day = key.substring(0, 8);
+                if (oldest == null || day.compareTo(oldest) < 0) {
+                    oldest = day;
+                }
+            }
+        }
+        return oldest;
     }
 
+    // ===== Message counts (per chat, per day) =====
+
     public int getMessageCountToday(long dialogId) {
-        return prefs.getInt(msgCountKey(dialogId), 0);
+        return prefs.getInt(msgCountKey(todayKey(), dialogId), 0);
+    }
+
+    public int getMessageCountForDay(String dayKey, long dialogId) {
+        return prefs.getInt(msgCountKey(dayKey, dialogId), 0);
     }
 
     public int getMessageCountTodayTotal() {
@@ -385,7 +439,7 @@ public class ScreenTimeTracker {
 
     public void incrementMessageCount(long dialogId) {
         if (dialogId == 0) return;
-        String key = msgCountKey(dialogId);
+        String key = msgCountKey(todayKey(), dialogId);
         prefs.edit().putInt(key, prefs.getInt(key, 0) + 1).apply();
     }
 
@@ -393,15 +447,37 @@ public class ScreenTimeTracker {
 
     public long getChatTimeToday(long dialogId) {
         flushCurrent();
-        return prefs.getLong(chatDayKey(dialogId), 0);
+        return prefs.getLong(chatDayKey(todayKey(), dialogId), 0);
+    }
+
+    public long getChatTimeForDay(String dayKey, long dialogId) {
+        if (todayKey().equals(dayKey)) {
+            return getChatTimeToday(dialogId);
+        }
+        return prefs.getLong(chatDayKey(dayKey, dialogId), 0);
     }
 
     public long getTodayTotal() {
         flushCurrent();
         flushOther();
         long total = 0;
+        String prefix = todayKey() + "_";
         for (String key : prefs.getAll().keySet()) {
-            if (key.startsWith(todayKey() + "_") && !key.contains("_hour") && !key.contains("_h") && !key.contains("_msgcount_")) {
+            if (key.startsWith(prefix) && !key.contains("_hour") && !key.contains("_h") && !key.contains("_msgcount_")) {
+                total += prefs.getLong(key, 0);
+            }
+        }
+        return total;
+    }
+
+    public long getDayTotal(String dayKey) {
+        if (todayKey().equals(dayKey)) {
+            return getTodayTotal();
+        }
+        long total = 0;
+        String prefix = dayKey + "_";
+        for (String key : prefs.getAll().keySet()) {
+            if (key.startsWith(prefix) && !key.contains("_hour") && !key.contains("_h") && !key.contains("_msgcount_")) {
                 total += prefs.getLong(key, 0);
             }
         }
@@ -428,55 +504,76 @@ public class ScreenTimeTracker {
         return list;
     }
 
-    // ===== Weekly report (last 7 days including today) =====
-
-    private java.util.Set<String> lastWeekDayKeys() {
-        java.util.Set<String> keys = new HashSet<>();
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd", Locale.US);
-        long now = System.currentTimeMillis();
-        for (int d = 0; d < 7; d++) {
-            keys.add(sdf.format(new Date(now - d * 86400000L)));
+    public List<long[]> getDayPerChat(String dayKey) {
+        if (todayKey().equals(dayKey)) {
+            return getTodayPerChat();
         }
-        return keys;
+        String prefix = dayKey + "_";
+        List<long[]> list = new ArrayList<>();
+        for (String key : prefs.getAll().keySet()) {
+            if (key.startsWith(prefix) && !key.contains("_hour") && !key.contains("_h") && !key.contains("_msgcount_")) {
+                try {
+                    long did = Long.parseLong(key.substring(prefix.length()));
+                    long ms = prefs.getLong(key, 0);
+                    if (ms > 1000) {
+                        list.add(new long[]{did, ms});
+                    }
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        list.sort((a, b) -> Long.compare(b[1], a[1]));
+        return list;
     }
 
     public long getWeekTotal(long dialogId) {
-        java.util.Set<String> days = lastWeekDayKeys();
         long total = 0;
+        String[] days = ScreenTimeDateLogic.weekDayKeys(
+                ScreenTimeDateLogic.weekStartKey(todayKey(), Locale.getDefault(), TimeZone.getDefault()),
+                Locale.getDefault(), TimeZone.getDefault());
         for (String day : days) {
-            total += prefs.getLong(day + "_" + dialogId, 0);
+            total += getChatTimeForDay(day, dialogId);
         }
         return total;
     }
 
     public long getWeekTotalAll() {
-        java.util.Set<String> days = lastWeekDayKeys();
         long total = 0;
-        for (String key : prefs.getAll().keySet()) {
-            if (key.contains("_hour") || key.contains("_h") || key.contains("_other") || key.contains("_msgcount_")) continue;
-            if (key.length() < 8) continue;
-            String datePart = key.substring(0, 8);
-            if (days.contains(datePart)) {
-                total += prefs.getLong(key, 0);
-            }
+        String[] days = ScreenTimeDateLogic.weekDayKeys(
+                ScreenTimeDateLogic.weekStartKey(todayKey(), Locale.getDefault(), TimeZone.getDefault()),
+                Locale.getDefault(), TimeZone.getDefault());
+        for (String day : days) {
+            total += getDayTotal(day);
+        }
+        return total;
+    }
+
+    public long getWeekTotalForKeys(String[] days) {
+        long total = 0;
+        for (String day : days) {
+            total += getDayTotal(day);
         }
         return total;
     }
 
     public List<long[]> getWeekPerChat() {
-        java.util.Set<String> days = lastWeekDayKeys();
+        String[] days = ScreenTimeDateLogic.weekDayKeys(
+                ScreenTimeDateLogic.weekStartKey(todayKey(), Locale.getDefault(), TimeZone.getDefault()),
+                Locale.getDefault(), TimeZone.getDefault());
+        return getPerChatForDays(days);
+    }
+
+    public List<long[]> getPerChatForDays(String[] days) {
         java.util.Map<Long, Long> totals = new java.util.HashMap<>();
-        for (String key : prefs.getAll().keySet()) {
-            if (key.contains("_hour") || key.contains("_h") || key.contains("_other") || key.contains("_msgcount_")) continue;
-            if (key.length() < 8) continue;
-            String datePart = key.substring(0, 8);
-            if (!days.contains(datePart)) continue;
-            String rest = key.substring(8);
-            if (rest.startsWith("_")) rest = rest.substring(1);
-            try {
-                long did = Long.parseLong(rest);
-                totals.put(did, totals.getOrDefault(did, 0L) + prefs.getLong(key, 0));
-            } catch (NumberFormatException ignored) {}
+        for (String day : days) {
+            String prefix = day + "_";
+            for (String key : prefs.getAll().keySet()) {
+                if (key.startsWith(prefix) && !key.contains("_hour") && !key.contains("_h") && !key.contains("_msgcount_")) {
+                    try {
+                        long did = Long.parseLong(key.substring(prefix.length()));
+                        totals.put(did, totals.getOrDefault(did, 0L) + prefs.getLong(key, 0));
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
         }
         List<long[]> list = new ArrayList<>();
         for (java.util.Map.Entry<Long, Long> e : totals.entrySet()) {
@@ -488,22 +585,20 @@ public class ScreenTimeTracker {
         return list;
     }
 
-    /**
-     * Returns 24-element array of total screen time per hour (index 0=midnight, 23=11pm).
-     */
     public long[] getHourlyDistribution() {
         flushCurrent();
         flushOther();
+        return getDayHourly(todayKey());
+    }
+
+    public long[] getDayHourly(String dayKey) {
         long[] hours = new long[24];
         for (int h = 0; h < 24; h++) {
-            hours[h] = prefs.getLong(hourTotalKey(h), 0);
+            hours[h] = prefs.getLong(hourTotalKey(dayKey, h), 0);
         }
         return hours;
     }
 
-    /**
-     * For box plot: returns [min, Q1, median, Q3, max] in ms across active hours.
-     */
     public long[] getHourlyBoxPlot() {
         long[] hours = getHourlyDistribution();
         List<Long> active = new ArrayList<>();
@@ -524,10 +619,30 @@ public class ScreenTimeTracker {
         return new long[]{min, q1, median, q3, max};
     }
 
+    public long[] getDayBoxPlot(String dayKey) {
+        long[] hours = getDayHourly(dayKey);
+        List<Long> active = new ArrayList<>();
+        for (long h : hours) {
+            if (h > 0) active.add(h);
+        }
+        if (active.isEmpty()) {
+            return new long[]{0, 0, 0, 0, 0};
+        }
+        Long[] arr = active.toArray(new Long[0]);
+        Arrays.sort(arr);
+        int n = arr.length;
+        long min = arr[0];
+        long max = arr[n - 1];
+        long q1 = arr[n / 4];
+        long median = n % 2 == 0 ? (arr[n/2 - 1] + arr[n/2]) / 2 : arr[n / 2];
+        long q3 = arr[3 * n / 4];
+        return new long[]{min, q1, median, q3, max};
+    }
+
     // LRI/RLI/PFI Unicode marks to isolate Latin/number runs in RTL context,
     // preventing bidi reordering from scrambling "1h 5m" into "h1 5m" etc.
-    private static final String LRI = "\u2066";  // LEFT-TO-RIGHT ISOLATE
-    private static final String PDI = "\u2069";   // POP DIRECTIONAL ISOLATE
+    private static final String LRI = "\u2066";
+    private static final String PDI = "\u2069";
 
     public static String formatDuration(long ms) {
         long totalSeconds = ms / 1000;
@@ -542,13 +657,9 @@ public class ScreenTimeTracker {
         } else {
             result = seconds + "s";
         }
-        // Wrap in LRI/PDI so the entire "1h 5m" stays LTR inside RTL text
         return LRI + result + PDI;
     }
 
-    /**
-     * Short format for inline display: "HH:MM:SS" or "MM:SS"
-     */
     public static String formatDurationShort(long ms) {
         long totalSeconds = ms / 1000;
         long hours = totalSeconds / 3600;
