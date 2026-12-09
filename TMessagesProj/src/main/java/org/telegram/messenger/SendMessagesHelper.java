@@ -4060,14 +4060,19 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             req.flags |= 2;
             req.big = true;
         }
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (response != null) {
                 getMessagesController().processUpdates((TLRPC.Updates) response, false);
                 if (callback != null) {
-                    AndroidUtilities.runOnUIThread(callback);
+                    callback.run();
                 }
+            } else if (error != null && "PREMIUM_ACCOUNT_REQUIRED".equalsIgnoreCase(error.text)) {
+                if (addedReaction != null) {
+                    messageObject.selectReaction(addedReaction, false, false);
+                }
+                BulletinFactory.of(parentFragment).createSimpleBulletin(R.raw.e_hand_2, LocaleController.getString(R.string.SavedTagRequiresPremium)).show();
             }
-        });
+        }));
     }
 
     public void requestUrlAuth(String url, ChatActivity parentFragment, boolean ask) {
