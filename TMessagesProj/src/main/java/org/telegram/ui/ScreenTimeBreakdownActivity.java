@@ -432,8 +432,6 @@ public class ScreenTimeBreakdownActivity extends BaseFragment {
             } else if (type == 3) {
                 ((TextCell) holder.itemView).setText("No chats tracked yet", false);
             } else if (type == 1) {
-                TimeZone tz = TimeZone.getDefault();
-                Locale locale = Locale.getDefault();
                 String desc;
                 if (dayKey != null) {
                     if (dayKey.equals(ScreenTimeDateLogic.todayKey(tz))) {
