@@ -2517,7 +2517,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (tabsRect.isEmpty() || tabsShownT.get() < 0.8f) return -1;
             AndroidUtilities.rectTmp.set(tabsRect);
             AndroidUtilities.rectTmp.inset(-dp(6), -dp(6));
-            
+            return AndroidUtilities.rectTmp.contains(x, y) ? 0 : -1;
         }
 
         @Override
