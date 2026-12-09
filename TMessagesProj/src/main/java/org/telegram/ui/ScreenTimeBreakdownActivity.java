@@ -25,6 +25,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
+import org.telegram.messenger.ScreenTimeDateLogic;
 import org.telegram.messenger.ScreenTimeTracker;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
@@ -44,16 +45,22 @@ import org.telegram.ui.Components.RecyclerListView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
 
 public class ScreenTimeBreakdownActivity extends BaseFragment {
 
     public static final String ARG_PERIOD = "period"; // "today" | "week"
+    public static final String ARG_DAY_KEY = "day_key"; // yyyyMMdd
+    public static final String ARG_WEEK_START = "week_start"; // yyyyMMdd
     private static final long OTHER_DIALOG_ID = Long.MIN_VALUE + 1;
     private static final int PREVIEW_LIMIT = 3;
 
     private RecyclerListView listView;
     private ListAdapter adapter;
     private String period = "today";
+    private String dayKey = null;
+    private String weekStartKey = null;
     private boolean weekly;
     private List<long[]> chatList = new ArrayList<>(); // [dialogId, ms]
     private long maxTime = 1;
@@ -62,7 +69,7 @@ public class ScreenTimeBreakdownActivity extends BaseFragment {
     private final Runnable updateTimerRunnable = new Runnable() {
         @Override
         public void run() {
-            if (listView != null && !weekly) {
+            if (listView != null && !weekly && dayKey != null && dayKey.equals(ScreenTimeDateLogic.todayKey(TimeZone.getDefault()))) {
                 int count = listView.getChildCount();
                 for (int i = 0; i < count; i++) {
                     View child = listView.getChildAt(i);
@@ -85,12 +92,26 @@ public class ScreenTimeBreakdownActivity extends BaseFragment {
         return new ScreenTimeBreakdownActivity(b);
     }
 
+    public static ScreenTimeBreakdownActivity ofDay(String dayKey) {
+        Bundle b = new Bundle();
+        b.putString(ARG_DAY_KEY, dayKey);
+        return new ScreenTimeBreakdownActivity(b);
+    }
+
+    public static ScreenTimeBreakdownActivity ofWeek(String weekStartKey) {
+        Bundle b = new Bundle();
+        b.putString(ARG_WEEK_START, weekStartKey);
+        return new ScreenTimeBreakdownActivity(b);
+    }
+
     @Override
     public View createView(Context context) {
         if (getArguments() != null) {
             period = getArguments().getString(ARG_PERIOD, "today");
+            dayKey = getArguments().getString(ARG_DAY_KEY);
+            weekStartKey = getArguments().getString(ARG_WEEK_START);
         }
-        weekly = "week".equals(period);
+        weekly = "week".equals(period) || weekStartKey != null;
 
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setTitle(weekly ? "This Week by Chat" : "Today by Chat");
@@ -105,6 +126,25 @@ public class ScreenTimeBreakdownActivity extends BaseFragment {
         });
         actionBar.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         actionBar.setTitleColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+
+        // Set action bar title based on period
+        TimeZone tz = TimeZone.getDefault();
+        Locale locale = Locale.getDefault();
+        if (dayKey != null) {
+            if (dayKey.equals(ScreenTimeDateLogic.todayKey(tz))) {
+                actionBar.setTitle("Today by Chat");
+            } else {
+                actionBar.setTitle(ScreenTimeDateLogic.formatDayHuman(dayKey, locale, tz) + " by Chat");
+            }
+        } else if (weekStartKey != null) {
+            if (weekStartKey.equals(ScreenTimeDateLogic.weekStartKey(ScreenTimeDateLogic.todayKey(tz), locale, tz))) {
+                actionBar.setTitle("This Week by Chat");
+            } else {
+                actionBar.setTitle(ScreenTimeDateLogic.formatWeekRange(weekStartKey, locale, tz) + " by Chat");
+            }
+        } else {
+            actionBar.setTitle(weekly ? "This Week by Chat" : "Today by Chat");
+        }
 
         fragmentView = new RecyclerListView(context);
         listView = (RecyclerListView) fragmentView;
@@ -143,10 +183,20 @@ public class ScreenTimeBreakdownActivity extends BaseFragment {
 
     private void refreshData() {
         ScreenTimeTracker tracker = ScreenTimeTracker.getInstance();
-        List<long[]> src = weekly ? tracker.getWeekPerChat() : tracker.getTodayPerChat();
+        TimeZone tz = TimeZone.getDefault();
+        Locale locale = Locale.getDefault();
+        List<long[]> src;
+        if (dayKey != null) {
+            src = tracker.getDayPerChat(dayKey);
+        } else if (weekStartKey != null) {
+            String[] days = ScreenTimeDateLogic.weekDayKeys(weekStartKey, locale, tz);
+            src = tracker.getPerChatForDays(days);
+        } else {
+            src = weekly ? tracker.getWeekPerChat() : tracker.getTodayPerChat();
+        }
         chatList = src == null ? new ArrayList<>() : new ArrayList<>(src);
-        if (!weekly) {
-            long otherMs = tracker.getOtherTimeToday();
+        if (dayKey != null || (!weekly && weekStartKey == null)) {
+            long otherMs = dayKey != null ? tracker.getOtherTimeForDay(dayKey) : tracker.getOtherTimeToday();
             if (otherMs > 1000) {
                 chatList.add(new long[]{OTHER_DIALOG_ID, otherMs});
                 chatList.sort((a, b) -> Long.compare(b[1], a[1]));
@@ -351,8 +401,26 @@ public class ScreenTimeBreakdownActivity extends BaseFragment {
         @Override
         public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
             int type = getItemViewType(position);
+            TimeZone tz = TimeZone.getDefault();
+            Locale locale = Locale.getDefault();
             if (type == 0) {
-                ((HeaderCell) holder.itemView).setText(weekly ? "This Week by Chat" : "Today by Chat");
+                String headerText;
+                if (dayKey != null) {
+                    if (dayKey.equals(ScreenTimeDateLogic.todayKey(tz))) {
+                        headerText = "Today by Chat";
+                    } else {
+                        headerText = ScreenTimeDateLogic.formatDayHuman(dayKey, locale, tz) + " by Chat";
+                    }
+                } else if (weekStartKey != null) {
+                    if (weekStartKey.equals(ScreenTimeDateLogic.weekStartKey(ScreenTimeDateLogic.todayKey(tz), locale, tz))) {
+                        headerText = "This Week by Chat";
+                    } else {
+                        headerText = ScreenTimeDateLogic.formatWeekRange(weekStartKey, locale, tz) + " by Chat";
+                    }
+                } else {
+                    headerText = weekly ? "This Week by Chat" : "Today by Chat";
+                }
+                ((HeaderCell) holder.itemView).setText(headerText);
             } else if (type == 2) {
                 int idx = position - 1;
                 if (idx >= 0 && idx < chatList.size()) {
@@ -364,9 +432,25 @@ public class ScreenTimeBreakdownActivity extends BaseFragment {
             } else if (type == 3) {
                 ((TextCell) holder.itemView).setText("No chats tracked yet", false);
             } else if (type == 1) {
-                ((TextInfoPrivacyCell) holder.itemView).setText(weekly
-                        ? "Weekly screen time per chat for the last 7 days. Tap a chat to set a limit."
-                        : "Today's screen time per chat. Tap a chat to set a limit.");
+                String desc;
+                if (dayKey != null) {
+                    if (dayKey.equals(ScreenTimeDateLogic.todayKey(tz))) {
+                        desc = "Today's screen time per chat. Tap a chat to set a limit.";
+                    } else {
+                        desc = ScreenTimeDateLogic.formatDayHuman(dayKey, locale, tz) + " screen time per chat. Tap a chat to set a limit.";
+                    }
+                } else if (weekStartKey != null) {
+                    if (weekStartKey.equals(ScreenTimeDateLogic.weekStartKey(ScreenTimeDateLogic.todayKey(tz), locale, tz))) {
+                        desc = "Weekly screen time per chat for the last 7 days. Tap a chat to set a limit.";
+                    } else {
+                        desc = ScreenTimeDateLogic.formatWeekRange(weekStartKey, locale, tz) + " screen time per chat. Tap a chat to set a limit.";
+                    }
+                } else {
+                    desc = weekly
+                            ? "Weekly screen time per chat for the last 7 days. Tap a chat to set a limit."
+                            : "Today's screen time per chat. Tap a chat to set a limit.";
+                }
+                ((TextInfoPrivacyCell) holder.itemView).setText(desc);
             }
         }
     }

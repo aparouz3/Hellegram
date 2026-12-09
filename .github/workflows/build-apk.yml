@@ -2,7 +2,7 @@ name: Build Telegram APK (Screen Time Feature)
 
 on:
   push:
-    branches: [ main, master, clean-test ]
+    branches: [ main, master, clean-test, sync/changes-after-13.4.6 ]
   workflow_dispatch:
 
 permissions:
@@ -114,6 +114,7 @@ jobs:
         USE_CCACHE: '1'
 
     - name: Publish Release (latest-build)
+      if: github.ref == 'refs/heads/restore-1725930' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
       env:
         GH_TOKEN: ${{ github.token }}
       run: |

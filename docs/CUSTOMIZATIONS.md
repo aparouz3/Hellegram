@@ -1,19 +1,20 @@
 # Hellegram Customizations — Acceptance Checklist
 
 **Fork state**: pre-sync-backup (1725930f4)  
-**BASE**: upstream commit a61dd9f32 "update to 12.10.1 (7038)"  
-**Generated**: 2026-12-08
+**BASE**: upstream commit 4a0740dc2 "13.4.6 (7421)"  
+**Generated**: 2026-12-08 | **Updated**: 2026-12-09 (Tasks 1–4)
 
 ---
 
 ## 1. Feature Catalog
 
-### 1.1 Screen Time (core feature)
-**Purpose**: Per-chat daily usage tracking with charts, limits, global timer, joined-chats counter.  
+### 1.1 Screen Time (core feature + history & limits)
+**Purpose**: Per-chat daily usage tracking with charts, limits, global timer, joined-chats counter. **Enhanced (2026-12-09)**: Day/week navigation, 31-day rolling retention, per-chat bars, hourly distribution box plot, per-chat & global limit toggles, custom limit input, Bulletin alerts.
 **Files**:
-- `TMessagesProj/src/main/java/org/telegram/messenger/ScreenTimeTracker.java` (NEW)
-- `TMessagesProj/src/main/java/org/telegram/ui/ScreenTimeActivity.java` (NEW)
-- `TMessagesProj/src/main/java/org/telegram/ui/ScreenTimeBreakdownActivity.java` (NEW)
+- `TMessagesProj/src/main/java/org/telegram/messenger/ScreenTimeTracker.java` (NEW, modified: added `getOldestStoredDay()`, `getDayTotal` fix)
+- `TMessagesProj/src/main/java/org/telegram/messenger/ScreenTimeDateLogic.java` (NEW — pure Java date/week logic, `parseDayKey`, `weekDayKeys`, human formatting)
+- `TMessagesProj/src/main/java/org/telegram/ui/ScreenTimeActivity.java` (NEW, rewritten: day/week toggle, canvas charts, avatars, limits UI, empty states)
+- `TMessagesProj/src/main/java/org/telegram/ui/ScreenTimeBreakdownActivity.java` (NEW, parameterized by `dayKey`/`weekStartKey`)
 - `TMessagesProj/src/main/java/org/telegram/ui/Charts/data/ScreenTimeChartData.java` (NEW)
 **Entry points**:
 - `ScreenTimeTracker.getInstance().trackChatEnter/exit` (called from ChatActivity)
@@ -22,25 +23,16 @@
 **Detection signatures**:
 - `class ScreenTimeTracker`
 - `class ScreenTimeActivity`
-- `ScreenTimeChartData`
+- `class ScreenTimeBreakdownActivity`
+- `class ScreenTimeDateLogic`
 - `OVER_DIALOG_ID = Long.MIN_VALUE + 1`
+- `PREVIEW_LIMIT = 3`
 
 ---
 
-### 1.2 Voice-to-Text via @mira Bot (replaces premium transcription)
-**Purpose**: Forward voice messages to @mira bot, capture reply, deliver as transcription. No premium required.  
-**Files**:
-- `TMessagesProj/src/main/java/org/telegram/messenger/VoiceToTextViaBot.java` (NEW)
-- Modified: `MessagesController.java` (import + hook)
-- Modified: `ChatActivityEnterView.java`, `TranscribeButton.java` (UI)
-**Entry points**:
-- `VoiceToTextViaBot.sendVoiceForTranscription(MessageObject, VoiceToTextCallback)`
-- Triggered from `TranscribeButton.onClick` → `ChatActivityEnterView` → `VoiceToTextViaBot`
-**Detection signatures**:
-- `class VoiceToTextViaBot`
-- `BOT_USERNAME = "mira"`
-- `COMMAND_TEXT = "این ویس را به متن تبدیل کن..."`
-- `PendingRequest` inner class with `latestText`, `lastTypingTimeMs`
+### 1.2 Voice-to-Text via @mira Bot — REMOVED (2026-12-09)
+**Status**: Removed in branch `sync/changes-after-13.4.6` (commit 74ead1b5e). Official 13.4.6 behavior restored: stock `TranscribeButton` with stock Premium gating. `VoiceToTextViaBot.java` deleted; hunks reverted in ChatActivity, MessagesController, MessageObject, NotificationsController, ChatMessageCell, UndoView, strings.xml.
+**Detection**: `class VoiceToTextViaBot` must NOT exist; `BOT_USERNAME = "mira"` must NOT exist.
 
 ---
 
@@ -65,7 +57,42 @@
 
 ---
 
-### 1.4 Sender Mute (per-dialog, per-sender mute)
+### 1.4 MAX_ACCOUNTS = 100 (no Premium gating)
+**Purpose**: Remove Premium requirement for adding accounts; raise hard limit from 3/4/5 to 100 for all users. Client-side gates only — no server spoofing.
+**Files**:
+- `TMessagesProj/src/main/java/org/telegram/messenger/UserConfig.java`: `MAX_ACCOUNT_COUNT = 100`, `MAX_ACCOUNT_DEFAULT_COUNT = 100`, `getMaxAccountCount()` returns 100
+- `TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java`: two-phase init with `isClientActivated()` guards
+- `TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java`, `UserInfoActivity.java`, `LogoutActivity.java`: removed add-account Premium upsells
+- `TMessagesProj/jni/tgnet/Defines.h`: `#define MAX_ACCOUNT_COUNT 100`
+- `TMessagesProj/jni/tgnet/ConnectionsManager.cpp`: lazy instances array + mutex
+- `TMessagesProj/jni/TgNetWrapper.cpp`: `setDelegate` in init/setJava
+- `TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java:1735`: guarded per-account observer registration
+**Entry points**: Settings → Add Account; no Premium upsell shown.
+**Detection signatures**:
+- `MAX_ACCOUNT_COUNT = 100` (Java)
+- `MAX_ACCOUNT_COUNT 100` (C define)
+- `getMaxAccountCount()` returns constant 100
+- No `isPremium()` checks in add-account flows
+
+---
+
+### 1.5 Saved Messages Tags for Non-Premium
+**Purpose**: Enable tag apply/filter/rename in Saved Messages for non-Premium accounts. Client-side gates removed; server rejection (PREMIUM_ACCOUNT_REQUIRED) handled gracefully with Bulletin + optimistic rollback.
+**Files**:
+- `TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java`: removed 4 tag-specific Premium gates (tagSelector delegate, reactionsLayout hint, reaction click, message tag long-press)
+- `TMessagesProj/src/main/java/org/telegram/ui/Components/SearchTagsList.java`: removed item click/long-click Premium blocks; disabled premiumLayout banner
+- `TMessagesProj/src/main/java/org/telegram/ui/Components/ReactionsContainerLayout.java`: `allReactionsAvailable=true` for TYPE_TAGS; removed `showExpandableReactions` gate; removed `isLocked` for tags
+- `TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java`: error handling for PREMIUM_ACCOUNT_REQUIRED with rollback + Bulletin
+- `TMessagesProj/src/main/res/values/strings.xml`: added `SavedTagRequiresPremium` string
+**Detection signatures**:
+- No `isPremium()` checks in tag selector/click/long-press handlers
+- `allReactionsAvailable = true` for TYPE_TAGS
+- `SavedTagRequiresPremium` string exists
+- `sendReaction` handles PREMIUM_ACCOUNT_REQUIRED error
+
+---
+
+### 1.6 Sender Mute (per-dialog, per-sender mute)
 **Purpose**: Mute notifications from specific users in specific groups/channels.  
 **Files**:
 - `TMessagesProj/src/main/java/org/telegram/messenger/SenderMuteController.java` (NEW)
@@ -183,10 +210,9 @@
 ---
 
 ### 1.12 Misc Added Files
-- `TranscribeButton.java` — transcription UI button
 - `TranslateAlert2.java` — custom translate dialog
-- `tests/test_router_contract.py` — test script
 - Removed: `DebugRecordingCanvas.java`, `DebugRecordingCanvasReplayFragment.java`
+- Removed: `tests/test_router_contract.py` (voice-to-text cleanup)
 
 ---
 
@@ -258,11 +284,12 @@
 | Screen Time | `class ScreenTimeTracker` | 1 |
 | Screen Time UI | `class ScreenTimeActivity` | 1 |
 | Screen Time Breakdown | `class ScreenTimeBreakdownActivity` | 1 |
+| Screen Time DateLogic | `class ScreenTimeDateLogic` | 1 |
 | Screen Time Charts | `class ScreenTimeChartData` | 1 |
-| Voice-to-Text | `class VoiceToTextViaBot` | 1 |
-| Voice-to-Text Bot | `BOT_USERNAME = "mira"` | 1 |
 | Voice Changer | `package org.telegram.messenger.partisan.voicechange` | ~40 |
 | Voice Changer Settings | `package org.telegram.messenger.partisan.settings` | 7 |
+| MAX_ACCOUNTS = 100 | `MAX_ACCOUNT_COUNT = 100` in UserConfig / Defines.h | 2 |
+| Saved Tags Non-Premium | `allReactionsAvailable = true` for TYPE_TAGS | 1 |
 | Sender Mute | `class SenderMuteController` | 1 |
 | Forward Sensitivity | `class ForwardSensitivity` | 1 |
 | Anti-Delete | `class AntiDeleteStore` | 1 |
@@ -290,7 +317,10 @@
 | Screen Time Tracker | | `grep -c "class ScreenTimeTracker" ...` == 1 |
 | Screen Time Activity | | `grep -c "class ScreenTimeActivity" ...` == 1 |
 | Screen Time Breakdown | | `grep -c "class ScreenTimeBreakdownActivity" ...` == 1 |
-| VoiceToTextViaBot | | `grep -c "class VoiceToTextViaBot" ...` == 1 |
+| Screen Time DateLogic | | `grep -c "class ScreenTimeDateLogic" ...` == 1 |
+| VoiceToTextViaBot | | `grep -c "class VoiceToTextViaBot" ...` == 0 (REMOVED) |
+| MAX_ACCOUNTS = 100 | | `grep "MAX_ACCOUNT_COUNT" UserConfig.java Defines.h` == 100 |
+| Saved Tags Non-Premium | | `grep "allReactionsAvailable = true" ReactionsContainerLayout.java` |
 | Voice Changer (partisan) | | `find .../partisan/voicechange -name "*.java" | wc -l` ~40 |
 | Voice Changer Settings | | `find .../partisan/settings -name "*.java" | wc -l` == 7 |
 | SenderMuteController | | `grep -c "class SenderMuteController" ...` == 1 |
@@ -313,11 +343,15 @@
 ## 7. Decisions for the Owner (Post-Merge Review)
 
 1. **Voice Changer native libs**: WORLD vocoder added as static lib. If upstream adds conflicting native audio processing, may need merge.
-2. **@mira bot dependency**: Voice-to-text relies on external bot. If bot goes down, feature breaks. Consider fallback?
+2. **@mira bot dependency**: Voice-to-text relied on external bot. Feature removed; stock transcription restored with Premium gating.
 3. **FCM / google-services.json**: CI uses placeholder. Real file needed for push notifications. Add `GOOGLE_SERVICES_JSON` secret.
 4. **Signing keystore**: Stored in `RELEASE_KEYSTORE` Actions secret (base64). Verify secret exists in repo settings.
 5. **TarsosDSP maven repo**: External dependency (`https://mvn.0110.be/releases`). If repo disappears, build breaks. Consider vendoring.
 6. **Screen Time "Chats Joined" counter**: Uses `MessagesController.getJoinedChatsCounts()` which queries local DB. Ensure it works with upstream DB schema changes.
+7. **MAX_ACCOUNTS = 100**: Native `ConnectionsManager` uses lazy instance array + mutex. Monitor memory with many active accounts; consider pruning inactive accounts.
+8. **Saved Tags Non-Premium**: Client gates removed; server may reject with PREMIUM_ACCOUNT_REQUIRED. **Requires on-device test with a NON-Premium account** to verify graceful degradation (Bulletin + rollback). If server enforces hard, consider local-only tag fallback.
+9. **Screen Time history retention**: Rolling 31-day window pruned at app start + daily on chat resume. Verify no data loss on timezone/DST changes.
+10. **CI branch trigger**: `sync/changes-after-13.4.6` added to push trigger; latest-build release gated to main/restore branches only.
 
 ---
 

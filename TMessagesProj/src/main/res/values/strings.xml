@@ -296,7 +296,6 @@
     <string name="UnmuteSenderName">Unmute %1$s</string>
     <string name="SenderMutedBulletin">%1$s muted in this group. Their messages won\'t show in notifications.</string>
     <string name="SenderUnmutedBulletin">%1$s unmuted. Their messages will appear in notifications again.</string>
-    <string name="TranscribeBotError">Couldn\'t transcribe. Check your connection and try again.</string>
     <string name="UnmuteNotifications">Unmute</string>
     <string name="WillUnmuteIn">In %1$s</string>
     <string name="MuteDisable">Disable</string>
@@ -7812,6 +7811,7 @@
     <string name="SavedTagFilterByTag">Filter by Tag</string>
     <string name="SavedTagSearchHint">Search messages or tags</string>
     <string name="SavedTagSearchTooltipHint">Tap this icon to search by tags</string>
+    <string name="SavedTagRequiresPremium">Tags require Premium to use</string>
     <string name="SavedTagLongpressHint">Tap and hold to add a name to your tag</string>
     <string name="SavedTagReactionsHint">You can add a tag to the message</string>
     <string name="SavedTagReactionsHint2">Tag the message with an emoji for quick search</string>
@@ -12194,4 +12194,19 @@
     <string name="AdsInfoCompactLaunchTitle">Easy to Launch</string>
     <string name="AdsInfoCompactLaunchText">Anyone can launch ads — even with minimal budgets.</string>
     <string name="AdsInfoCompactButton">Launch your Ad</string>
+
+    <!-- Screen Time -->
+    <string name="ScreenTime_Title">Screen Time</string>
+    <string name="ScreenTime_Day">Day</string>
+    <string name="ScreenTime_Week">Week</string>
+    <string name="ScreenTime_Today">Today</string>
+    <string name="ScreenTime_ThisWeek">This Week</string>
+    <string name="ScreenTime_NoDataForDay">No screen time recorded for this day.</string>
+    <string name="ScreenTime_DailyBreakdown">Daily Breakdown</string>
+    <string name="ScreenTime_TimePerChat">Time per Chat</string>
+    <string name="ScreenTime_HourlyDistribution">Hourly Distribution</string>
+    <string name="ScreenTime_UsageSpread">Usage Spread</string>
+    <string name="ScreenTime_DayTotal">Day\'s Total</string>
+    <string name="ScreenTime_WeekTotal">Week\'s Total</string>
+    <string name="ScreenTime_View">View</string>
 </resources>
