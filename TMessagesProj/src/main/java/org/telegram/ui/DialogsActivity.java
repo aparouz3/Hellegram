@@ -7035,7 +7035,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         listViewTick();
         // === SCREEN_TIME_FEATURE START === (start 1s refresh of dialog cells)
         AndroidUtilities.runOnUIThread(screenTimeDialogsRunnable, 1000);
-        // === SCREEN_TIME_FEATURE END ===        if (dialogStoriesCell != null) {
+        // === SCREEN_TIME_FEATURE END ===
+        if (dialogStoriesCell != null) {
             dialogStoriesCell.onResume();
         }
         if (rightSlidingDialogContainer != null) {
