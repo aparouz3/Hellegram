@@ -114,6 +114,7 @@ jobs:
         USE_CCACHE: '1'
 
     - name: Publish Release (latest-build)
+      if: github.ref == 'refs/heads/restore-1725930' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
