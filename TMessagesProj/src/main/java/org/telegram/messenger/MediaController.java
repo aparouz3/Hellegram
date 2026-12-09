@@ -1733,7 +1733,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         audioInfo = null;
         playMusicAgain = false;
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            DownloadController.getInstance(a).cleanup();
+            if (UserConfig.getInstance(a).isClientActivated()) {
+                DownloadController.getInstance(a).cleanup();
+            }
         }
         videoConvertQueue.clear();
         generatingWaveform.clear();
