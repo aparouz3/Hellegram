@@ -13542,7 +13542,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
-    @Override
     // === HELLEGRAM_FIX: reload_action ===
     private void reloadConnections() {
         boolean anyActivated = false;

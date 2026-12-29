@@ -71,6 +71,7 @@ import org.telegram.messenger.ChatThemeController;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.HellegramSettings;
 import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.LocaleController;
@@ -890,7 +891,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items[4] = titles[4] + ": " + (ints[4] == HellegramSettings.SEND_CONFIRM_OFF ? "Off" : ints[4] == HellegramSettings.SEND_CONFIRM_MEDIA ? "Media only" : "Everything");
         };
         refresh.run();
-        final AlertDialog.Builder builder = new AlertDialog.Builder(this, getResourceProvider());
+        final AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
         builder.setTitle("Hellegram settings");
         builder.setItems(items, (dialogInterface, which) -> {
             dialogInterface.dismiss();

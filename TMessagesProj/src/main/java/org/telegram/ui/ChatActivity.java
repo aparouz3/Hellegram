@@ -561,7 +561,7 @@ public class ChatActivity extends BaseFragment implements
             }
             MessagesController.getInstance(a).getDifference();
             if (currentChat != null && (currentChat.megagroup || ChatObject.isChannel(currentChat))) {
-                getChannelDifference(currentChat.id);
+                MessagesController.getInstance(a).getChannelDifference(currentChat.id);
             }
         }
         if (!anyActivated) {

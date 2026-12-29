@@ -5,7 +5,6 @@ import android.app.Activity;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.ActionBar.LocaleController;
 import org.telegram.ui.LaunchActivity;
 
 /**
@@ -61,7 +60,7 @@ public class SendSensitivity {
             return false;
         }
         // Never prompt in Saved Messages unless a global default overrides per-chat off.
-        int myId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+        long myId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
         if (dialogId == myId && HellegramSettings.sendConfirmationDefault() == HellegramSettings.SEND_CONFIRM_OFF) {
             return false;
         }

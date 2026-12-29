@@ -14782,7 +14782,7 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
-    private void getChannelDifference(long channelId) {
+    public void getChannelDifference(long channelId) {
         getChannelDifference(channelId, 0, 0, null);
     }
 
