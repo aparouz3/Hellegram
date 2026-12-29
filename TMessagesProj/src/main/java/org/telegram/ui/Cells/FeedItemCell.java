@@ -37,6 +37,7 @@ import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.HellegramSettings;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.DownloadController;
 import org.telegram.messenger.ImageReceiver;
@@ -858,7 +859,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         final FeedPostTextView postText = (FeedPostTextView) body;
         postText.setAccentColor(nameColor);
         postText.setPostText(hasBody ? withLineSpacing(new SpannableStringBuilder(bodyEmoji), body.getPaint(), dp(1)) : null,
-            owner.noforwards || MessagesController.getInstance(currentAccount).isPeerNoForwards(dialogId));
+            owner.noforwards && !HellegramSettings.ignoreContentRestrictions() || MessagesController.getInstance(currentAccount).isPeerNoForwards(dialogId));
         body.setAlpha(1f);
     }
 

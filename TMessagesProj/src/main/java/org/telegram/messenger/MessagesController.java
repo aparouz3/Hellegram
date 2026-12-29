@@ -17079,7 +17079,7 @@ public class MessagesController extends BaseController implements NotificationCe
             } else if (baseUpdate instanceof TL_update.TL_updateDeleteMessages) {
                 TL_update.TL_updateDeleteMessages update = (TL_update.TL_updateDeleteMessages) baseUpdate;
                 // === ANTI_DELETE === (keep other users' deleted messages visible)
-                if (!org.telegram.messenger.ScreenTimeTracker.antiDeleteEnabled) {
+                if (!org.telegram.messenger.AntiDeleteStore.isEnabled()) { // === HELLEGRAM_FIX: antidelete_thread ===
                     if (deletedMessages == null) {
                         deletedMessages = new LongSparseArray<>();
                     }
@@ -17615,7 +17615,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     FileLog.d(baseUpdate + " channelId = " + update.channel_id);
                 }
                 // === ANTI_DELETE === (keep other users' deleted messages visible)
-                if (!org.telegram.messenger.ScreenTimeTracker.antiDeleteEnabled) {
+                if (!org.telegram.messenger.AntiDeleteStore.isEnabled()) { // === HELLEGRAM_FIX: antidelete_thread ===
                     if (deletedMessages == null) {
                         deletedMessages = new LongSparseArray<>();
                     }

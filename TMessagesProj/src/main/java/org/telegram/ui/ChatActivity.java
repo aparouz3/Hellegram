@@ -21966,7 +21966,13 @@ public class ChatActivity extends BaseFragment implements
     }
 
     // === ANTI_DELETE === (mark messages that the sender deleted but we keep visible)
-    private void handleAntiDeleteHeld(Object... args) {
+    // === HELLEGRAM_FIX: antidelete_thread === (postNotificationName runs synchronously on the
+    // stage thread; touching messagesDict/chatAdapter must happen on the UI thread)
+    private void handleAntiDeleteHeld(final Object... args) {
+        AndroidUtilities.runOnUIThread(() -> handleAntiDeleteHeldOnUi(args));
+    }
+
+    private void handleAntiDeleteHeldOnUi(Object... args) {
         if (args.length == 0 || !(args[0] instanceof ArrayList)) return;
         ArrayList<Integer> ids = (ArrayList<Integer>) args[0];
         if (ids.isEmpty()) return;
@@ -21988,8 +21994,13 @@ public class ChatActivity extends BaseFragment implements
                 }
             }
             if (obj != null && !obj.antiDeleteHeld) {
+                // === HELLEGRAM_FIX: antidelete_thread === (ids repeat across dialogs: only mark our own)
+                long objDialogId = obj.getDialogId();
+                if (objDialogId != dialog_id && objDialogId != mergeDialogId) {
+                    continue;
+                }
                 obj.antiDeleteHeld = true;
-                AntiDeleteStore.markHeld(this.dialog_id, mid);
+                AntiDeleteStore.markHeld(objDialogId, mid);
                 updated = true;
             }
         }

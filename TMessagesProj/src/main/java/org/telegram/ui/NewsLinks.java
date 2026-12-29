@@ -19,6 +19,7 @@ import android.text.style.URLSpan;
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.HellegramSettings;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.DialogObject;
@@ -181,7 +182,7 @@ public class NewsLinks {
     }
 
     public void copyMono(MessageObject message, URLSpanMono span) {
-        if (message != null && (message.messageOwner != null && message.messageOwner.noforwards || controller().isChatNoForwards(-message.getDialogId()))) {
+        if (message != null && ((message.messageOwner != null && message.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions()) || controller().isChatNoForwards(-message.getDialogId()))) {
             return;
         }
         span.copyToClipboard();

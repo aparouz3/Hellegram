@@ -75,6 +75,7 @@ public class ScreenTimeTracker {
     public void setAntiDeleteEnabled(boolean enabled) {
         antiDeleteEnabled = enabled;
         timerPrefs.edit().putBoolean("anti_delete_enabled", enabled).apply();
+        AntiDeleteStore.setEnabled(enabled); // === HELLEGRAM_FIX: antidelete_thread ===
     }
 
     public boolean toggleAntiDelete() {
