@@ -31463,6 +31463,10 @@ public class ChatActivity extends BaseFragment implements
             }
         });
         tracker.checkLimitLive(dialog_id);
+        // === HELLEGRAM_FIX: screentime_threading ===
+        // Cancel any previously posted runnable before posting a new one, so chat switches
+        // (onPause then onResume) never stack duplicate 1-second loops.
+        AndroidUtilities.cancelRunOnUIThread(screenTimeTitleRunnable);
         AndroidUtilities.runOnUIThread(screenTimeTitleRunnable, 1000);
         // === SCREEN_TIME_FEATURE END ===
         checkShowBlur(false);
@@ -31699,6 +31703,10 @@ public class ChatActivity extends BaseFragment implements
         // === SCREEN_TIME_FEATURE START === (onPause: stop title timer + flush accumulated time)
         AndroidUtilities.cancelRunOnUIThread(screenTimeTitleRunnable);
         org.telegram.messenger.ScreenTimeTracker.getInstance().onChatPaused(dialog_id);
+        // === HELLEGRAM_FIX: screentime_threading ===
+        // Clear the limit-reached listener so a stale reference to this activity never fires
+        // after the chat is left (the next resumed chat sets its own listener).
+        org.telegram.messenger.ScreenTimeTracker.getInstance().setLimitReachedListener(null);
         // === SCREEN_TIME_FEATURE END ===
         scrolling = false;
         if (scrimPopupWindow != null) {
