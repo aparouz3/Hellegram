@@ -541,6 +541,46 @@ public class ChatActivity extends BaseFragment implements
         }
     };
 
+    // === HELLEGRAM_FIX: reload_action ===
+    private void reloadConnections() {
+        // Manual soft-reconnect on every activated account: resume networking, re-apply
+        // the proxy so the native layer drops stale sockets and reconnects, then fetch missed updates.
+        boolean anyActivated = false;
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (!UserConfig.getInstance(a).isClientActivated()) {
+                continue;
+            }
+            anyActivated = true;
+            ConnectionsManager.getInstance(a).setAppPaused(false, false);
+            ConnectionsManager.getInstance(a).resumeNetworkMaybe();
+            ConnectionsManager.getInstance(a).checkConnection();
+            ConnectionsManager.getInstance(a).updateDcSettings();
+            if (SharedConfig.currentProxy != null) {
+                ConnectionsManager.setProxySettings(true, SharedConfig.currentProxy.settings);
+            }
+            MessagesController.getInstance(a).getDifference();
+            if (currentChat != null && (currentChat.megagroup || ChatObject.isChannel(currentChat))) {
+                getChannelDifference(currentChat.id);
+            }
+        }
+        if (!anyActivated) {
+            return;
+        }
+        // Bulletin "Reconnecting..."; resolve once the connection state reaches connected,
+        // or report "Still offline - check network/proxy" after 15 s.
+        final Activity parent = getParentActivity();
+        if (parent == null) {
+            return;
+        }
+        reloadAwaitingConnection = true;
+        AndroidUtilities.cancelRunOnUIThread(reloadOfflineRunnable);
+        org.telegram.ui.Components.Bulletin.SimpleLayout layout =
+            new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
+        layout.textView.setText("Reconnecting...");
+        org.telegram.ui.Components.Bulletin.make(ChatActivity.this, layout, 0).show();
+        AndroidUtilities.runOnUIThread(reloadOfflineRunnable, 15000);
+    }
+
     private void updateScreenTimeTitle() {
         if (avatarContainer == null || dialog_id == 0) return;
         org.telegram.messenger.ScreenTimeTracker tracker = org.telegram.messenger.ScreenTimeTracker.getInstance();
@@ -1782,6 +1822,26 @@ public class ChatActivity extends BaseFragment implements
     private final static int screen_time_toggle = 74; // === SCREEN_TIME_FEATURE === (chat menu item id)
     private final static int forward_sensitivity = 75; // === FORWARD_SENSITIVITY === (chat menu item id)
     private final static int voice_changer = 76; // === VOICE_CHANGER === (chat menu item id)
+    private final static int reload_reconnect = 77; // === HELLEGRAM_FIX: reload_action ===
+    private boolean reloadAwaitingConnection;
+    private final Runnable reloadOfflineRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!reloadAwaitingConnection) {
+                return;
+            }
+            reloadAwaitingConnection = false;
+            int state = ConnectionsManager.getInstance(currentAccount).getConnectionState();
+            final Activity parent = getParentActivity();
+            if (parent == null) {
+                return;
+            }
+            org.telegram.ui.Components.Bulletin.SimpleLayout layout =
+                new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
+            layout.textView.setText(state == ConnectionsManager.ConnectionStateConnected ? "Connected" : "Still offline - check network/proxy");
+            org.telegram.ui.Components.Bulletin.make(ChatActivity.this, layout, 2500).show();
+        }
+    };
 
     private final static int id_chat_compose_panel = 1000;
 
@@ -4150,6 +4210,9 @@ public class ChatActivity extends BaseFragment implements
                     // === VOICE_CHANGER START === (per-chat voice changer settings click handler)
                     org.telegram.messenger.partisan.voicechange.VoiceChangerUI.showSettingsDialog(ChatActivity.this, dialog_id);
                     // === VOICE_CHANGER END ===
+                } else if (id == reload_reconnect) {
+                    // === HELLEGRAM_FIX: reload_action ===
+                    reloadConnections();
                 } else if (id == search) {
                     openSearchWithText(isSupportedTags() ? "" : null);
                 } else if (id == translate) {
@@ -4570,6 +4633,9 @@ public class ChatActivity extends BaseFragment implements
             headerItem.lazilyAddSubItem(voice_changer, R.drawable.msg_voicechat, "Voice Changer");
             headerItem.showSubItem(voice_changer);
             // === VOICE_CHANGER END ===
+            // === HELLEGRAM_FIX: reload_action ===
+            headerItem.lazilyAddSubItem(reload_reconnect, R.drawable.msg_photo_rotate, "Reload");
+            headerItem.showSubItem(reload_reconnect);
             if (ChatObject.isBoostSupported(currentChat) && (getUserConfig().isPremium() || ChatObject.isBoosted(chatInfo) || ChatObject.hasAdminRights(currentChat))) {
                 RLottieDrawable drawable = new RLottieDrawable(R.raw.boosts, dp(24), dp(24));
                 headerItem.lazilyAddSubItem(boost_group, drawable, LocaleController.getString(ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.BoostingBoostChannelMenu : R.string.BoostingBoostGroupMenu));
@@ -23355,6 +23421,18 @@ public class ChatActivity extends BaseFragment implements
             }
         } else if (id == NotificationCenter.didUpdateConnectionState) {
             int state = ConnectionsManager.getInstance(account).getConnectionState();
+            // === HELLEGRAM_FIX: reload_action ===
+            if (state == ConnectionsManager.ConnectionStateConnected && reloadAwaitingConnection && account == currentAccount) {
+                reloadAwaitingConnection = false;
+                AndroidUtilities.cancelRunOnUIThread(reloadOfflineRunnable);
+                final Activity parent = getParentActivity();
+                if (parent != null) {
+                    org.telegram.ui.Components.Bulletin.SimpleLayout layout =
+                        new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
+                    layout.textView.setText("Connected");
+                    org.telegram.ui.Components.Bulletin.make(ChatActivity.this, layout, 2500).show();
+                }
+            }
         } else if (id == NotificationCenter.chatOnlineCountDidLoad) {
             Long chatId = (Long) args[0];
             if (chatInfo == null || currentChat == null || currentChat.id != chatId) {
