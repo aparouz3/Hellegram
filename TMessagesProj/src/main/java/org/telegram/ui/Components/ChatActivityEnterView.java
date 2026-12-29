@@ -11816,6 +11816,16 @@ public class ChatActivityEnterView extends FrameLayout implements
     protected boolean sendMessageInternal(boolean notify, int scheduleDate, int scheduleRepeatPeriod, long payStars, boolean allowConfirm) {
         final boolean allowConfirmFinal = allowConfirm && !animatorEphemeralMessageVisibility.getValue();
 
+        // === HELLEGRAM_FIX: send_confirmation ===
+        if (allowConfirmFinal && parentFragment != null && !isInScheduleMode()) {
+            final boolean hasMedia = audioToSend != null || videoToSendMessageObject != null;
+            final SendSensitivity.Kind kind = hasMedia ? SendSensitivity.Kind.MEDIA : SendSensitivity.Kind.TEXT;
+            final Runnable proceed = () -> sendMessageInternal(notify, scheduleDate, scheduleRepeatPeriod, payStars, false);
+            if (org.telegram.messenger.SendSensitivity.confirm(parentFragment, dialog_id, kind, 1, proceed)) {
+                return true; // dialog shown; proceed() re-enters with allowConfirm=false
+            }
+        }
+
         final Runnable send = () -> {
             if (slowModeTimer == Integer.MAX_VALUE && !isInScheduleMode()) {
                 if (delegate != null) {

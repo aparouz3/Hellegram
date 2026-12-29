@@ -1824,6 +1824,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int forward_sensitivity = 75; // === FORWARD_SENSITIVITY === (chat menu item id)
     private final static int voice_changer = 76; // === VOICE_CHANGER === (chat menu item id)
     private final static int reload_reconnect = 77; // === HELLEGRAM_FIX: reload_action ===
+    private final static int send_confirmation = 78; // === HELLEGRAM_FIX: send_confirmation ===
     private boolean reloadAwaitingConnection;
     private final Runnable reloadOfflineRunnable = new Runnable() {
         @Override
@@ -4207,6 +4208,10 @@ public class ChatActivity extends BaseFragment implements
                     // === FORWARD_SENSITIVITY START === (per-chat forwarding sensitivity click handler)
                     org.telegram.messenger.ForwardSensitivity.showModePickerDialog(ChatActivity.this, dialog_id);
                     // === FORWARD_SENSITIVITY END ===
+                } else if (id == send_confirmation) {
+                    // === HELLEGRAM_FIX: send_confirmation === (per-chat send confirmation picker)
+                    org.telegram.messenger.SendSensitivity.showModePickerDialog(ChatActivity.this, dialog_id);
+                    // === HELLEGRAM_FIX: send_confirmation ===
                 } else if (id == voice_changer) {
                     // === VOICE_CHANGER START === (per-chat voice changer settings click handler)
                     org.telegram.messenger.partisan.voicechange.VoiceChangerUI.showSettingsDialog(ChatActivity.this, dialog_id);
@@ -4630,6 +4635,10 @@ public class ChatActivity extends BaseFragment implements
             headerItem.lazilyAddSubItem(forward_sensitivity, R.drawable.msg_forward, "Forwarding Sensitivity");
             headerItem.showSubItem(forward_sensitivity);
             // === FORWARD_SENSITIVITY END ===
+            // === HELLEGRAM_FIX: send_confirmation === (add per-chat send confirmation to chat menu)
+            headerItem.lazilyAddSubItem(send_confirmation, R.drawable.msg_forward, "Send Confirmation");
+            headerItem.showSubItem(send_confirmation);
+            // === HELLEGRAM_FIX: send_confirmation ===
             // === VOICE_CHANGER START === (add per-chat voice changer to chat menu)
             headerItem.lazilyAddSubItem(voice_changer, R.drawable.msg_voicechat, "Voice Changer");
             headerItem.showSubItem(voice_changer);
