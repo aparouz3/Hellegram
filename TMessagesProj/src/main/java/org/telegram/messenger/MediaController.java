@@ -3032,7 +3032,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private final ArrayList<MessageObject> playNextQueue = new ArrayList<>();
 
     public ArrayList<MessageObject> getPlayNextQueue() {
-        return playNextQueue;
+        // === HELLEGRAM_FIX: play_next_queue ===
+        // Return a copy: the dialog iterates the list while playback callbacks mutate it,
+        // which used to throw ConcurrentModificationException mid-song.
+        return new ArrayList<>(playNextQueue);
     }
 
     public void clearPlayNextQueue() {
