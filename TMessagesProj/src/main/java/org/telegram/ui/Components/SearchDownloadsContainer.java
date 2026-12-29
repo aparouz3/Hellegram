@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.HellegramSettings;
 import org.telegram.messenger.DownloadController;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
@@ -145,7 +146,7 @@ public class SearchDownloadsContainer extends FrameLayout implements Notificatio
                     }
                     boolean openInPhotoViewer = message.canPreviewDocument();
                     if (!openInPhotoViewer) {
-                        boolean noforwards = message.messageOwner != null && message.messageOwner.noforwards;
+                        boolean noforwards = message.messageOwner != null && message.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions();
                         TLRPC.Chat chatTo = messageObject.messageOwner.peer_id.channel_id != 0 ? MessagesController.getInstance(UserConfig.selectedAccount).getChat(messageObject.messageOwner.peer_id.channel_id) : null;
                         if (chatTo == null) {
                             chatTo = messageObject.messageOwner.peer_id.chat_id != 0 ? MessagesController.getInstance(UserConfig.selectedAccount).getChat(messageObject.messageOwner.peer_id.chat_id) : null;

@@ -4638,6 +4638,9 @@ public class MessagesController extends BaseController implements NotificationCe
         if (chat == null) {
             return false;
         }
+        if (HellegramSettings.ignoreContentRestrictions()) {
+            return false;
+        }
         if (chat.migrated_to != null) {
             TLRPC.Chat migratedTo = getChat(chat.migrated_to.channel_id);
             if (migratedTo != null) {
@@ -4661,6 +4664,9 @@ public class MessagesController extends BaseController implements NotificationCe
 
     public boolean isUserNoForwards(TLRPC.UserFull userFull) {
         if (userFull == null) {
+            return false;
+        }
+        if (HellegramSettings.ignoreContentRestrictions()) {
             return false;
         }
 
@@ -20992,6 +20998,9 @@ public class MessagesController extends BaseController implements NotificationCe
         if (reasons.isEmpty()) {
             return null;
         }
+        if (HellegramSettings.ignoreContentRestrictions()) {
+            return null;
+        }
         for (int a = 0, N = reasons.size(); a < N; a++) {
             TLRPC.RestrictionReason reason = reasons.get(a);
             if (ignoreRestrictionReasons != null && ignoreRestrictionReasons.contains(reason.reason)) continue;
@@ -21009,6 +21018,9 @@ public class MessagesController extends BaseController implements NotificationCe
 
     public boolean isSensitive(ArrayList<TLRPC.RestrictionReason> reasons) {
         if (reasons == null || reasons.isEmpty()) {
+            return false;
+        }
+        if (HellegramSettings.ignoreContentRestrictions()) {
             return false;
         }
         for (int a = 0, N = reasons.size(); a < N; a++) {
