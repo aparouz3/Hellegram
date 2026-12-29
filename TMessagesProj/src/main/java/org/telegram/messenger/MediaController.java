@@ -1264,7 +1264,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private Runnable recordStartRunnable;
     private DispatchQueue2 recordQueue;
     private DispatchQueue2 fileEncodingQueue;
-    private org.telegram.messenger.partisan.voicechange.VoiceChanger voiceChanger;
+    private volatile org.telegram.messenger.partisan.voicechange.VoiceChanger voiceChanger;
+    // === HELLEGRAM_FIX: voice_changer_stop_timeout ===
+    // Guard so a stalled voice-changer callback can't leave recording stuck forever:
+    // once a stop is completed/forced, don't re-enter the wait path.
+    private boolean voiceChangerStopCompleted;
+    private Runnable voiceChangerStopTimeout;
     private Runnable recordRunnable = new Runnable() {
         @Override
         public void run() {
@@ -5459,6 +5464,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                         org.telegram.messenger.partisan.voicechange.VoiceChangeType.VOICE_MESSAGE,
                         audioRecorder.getSampleRate()
                 );
+                // === HELLEGRAM_FIX: voice_changer_stop_timeout ===
+                voiceChangerStopCompleted = false;
                 // === VOICE_CHANGER END ===
             } catch (Exception e) {
                 FileLog.e(e);
@@ -5667,9 +5674,39 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             recordStartRunnable = null;
         }
         // === VOICE_CHANGER START === (wait for voice change processing to finish before stopping)
-        if (voiceChanger != null && !voiceChanger.isWritingFinished()) {
-            voiceChanger.setFinishedCallback(() -> stopRecording(send, notify, scheduleDate, once, payStars));
+        if (voiceChanger != null && !voiceChanger.isWritingFinished() && !voiceChangerStopCompleted) {
+            voiceChangerStopCompleted = false;
+            voiceChanger.setFinishedCallback(() -> {
+                // === HELLEGRAM_FIX: voice_changer_stop_timeout ===
+                if (voiceChangerStopCompleted) {
+                    return;
+                }
+                voiceChangerStopCompleted = true;
+                if (voiceChangerStopTimeout != null) {
+                    AndroidUtilities.cancelRunOnUIThread(voiceChangerStopTimeout);
+                    voiceChangerStopTimeout = null;
+                }
+                stopRecording(send, notify, scheduleDate, once, payStars);
+            });
             voiceChanger.notifyWritingFinished();
+            // === HELLEGRAM_FIX: voice_changer_stop_timeout ===
+            // If the finished-callback never fires (voice-changer thread died/stalled),
+            // force the stop after 1.5 s instead of returning forever and leaving recording stuck.
+            if (voiceChangerStopTimeout == null) {
+                final Runnable timeout = new Runnable() {
+                    @Override
+                    public void run() {
+                        voiceChangerStopTimeout = null;
+                        if (voiceChangerStopCompleted) {
+                            return;
+                        }
+                        voiceChangerStopCompleted = true;
+                        stopRecording(send, notify, scheduleDate, once, payStars);
+                    }
+                };
+                voiceChangerStopTimeout = timeout;
+                AndroidUtilities.runOnUIThread(timeout, 1500);
+            }
             return;
         }
         // === VOICE_CHANGER END ===
@@ -5727,6 +5764,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                         org.telegram.messenger.partisan.voicechange.VoiceChangeType.VOICE_MESSAGE,
                         audioRecorder.getSampleRate()
                 );
+                // === HELLEGRAM_FIX: voice_changer_stop_timeout ===
+                voiceChangerStopCompleted = false;
             }
         } else if (!enabled && voiceChanger != null) {
             org.telegram.messenger.partisan.voicechange.VoiceChanger oldChanger = voiceChanger;
