@@ -838,6 +838,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(SettingCell.Factory.of(100, IconBackgroundColors.CYAN.top, IconBackgroundColors.CYAN.bottom, R.drawable.settings_power, "Screen Time", "See how much time you spend in each chat"));
         items.add(UItem.asShadow(null));
         // === SCREEN_TIME_FEATURE END ===
+        // === HELLEGRAM_FIX: hellegram_settings ===
+        items.add(SettingCell.Factory.of(101, 0xFF55CA47, 0xFF27B434, 0, "Hellegram", "Hellegram-only toggles"));
+        items.add(UItem.asShadow(null));
+        // === HELLEGRAM_FIX: hellegram_settings ===
 
         items.add(UItem.asHeader(getString(R.string.SettingsHelp)));
         items.add(SettingCell.Factory.of(17, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.settings_ask, getString(R.string.AskAQuestion)));
@@ -855,6 +859,55 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         items.add(UItem.asCustomShadow(versionView));
     }
+
+    // === HELLEGRAM_FIX: hellegram_settings ===
+    private void showHellegramSettingsDialog() {
+        final String[] titles = {
+                "Ignore content restrictions",
+                "Auto-reconnect watchdog",
+                "Show crash report on next start",
+                "Swipe between tabs",
+                "Send confirmation default"
+        };
+        final boolean[] bools = {
+                HellegramSettings.ignoreContentRestrictions(),
+                HellegramSettings.autoReconnectWatchdog(),
+                HellegramSettings.showCrashReportOnNextStart(),
+                false, false
+        };
+        final int[] ints = {0, 0, 0, HellegramSettings.swipeBetweenTabs(), HellegramSettings.sendConfirmationDefault()};
+        final String[] items = new String[titles.length];
+        final Runnable refresh = () -> {
+            bools[0] = HellegramSettings.ignoreContentRestrictions();
+            bools[1] = HellegramSettings.autoReconnectWatchdog();
+            bools[2] = HellegramSettings.showCrashReportOnNextStart();
+            ints[3] = HellegramSettings.swipeBetweenTabs();
+            ints[4] = HellegramSettings.sendConfirmationDefault();
+            items[0] = titles[0] + ": " + (bools[0] ? "On" : "Off");
+            items[1] = titles[1] + ": " + (bools[1] ? "On" : "Off");
+            items[2] = titles[2] + ": " + (bools[2] ? "On" : "Off");
+            items[3] = titles[3] + ": " + (ints[3] == HellegramSettings.SWIPE_OFF ? "Off" : ints[3] == HellegramSettings.SWIPE_EDGES ? "Edges" : "Always");
+            items[4] = titles[4] + ": " + (ints[4] == HellegramSettings.SEND_CONFIRM_OFF ? "Off" : ints[4] == HellegramSettings.SEND_CONFIRM_MEDIA ? "Media only" : "Everything");
+        };
+        refresh.run();
+        final AlertDialog.Builder builder = new AlertDialog.Builder(this, getResourceProvider());
+        builder.setTitle("Hellegram settings");
+        builder.setItems(items, (dialogInterface, which) -> {
+            dialogInterface.dismiss();
+            switch (which) {
+                case 0: HellegramSettings.setIgnoreContentRestrictions(!bools[0]); break;
+                case 1: HellegramSettings.setAutoReconnectWatchdog(!bools[1]); break;
+                case 2: HellegramSettings.setShowCrashReportOnNextStart(!bools[2]); break;
+                case 3: ints[3] = (ints[3] + 1) % 3; HellegramSettings.setSwipeBetweenTabs(ints[3]); break;
+                case 4: ints[4] = (ints[4] + 1) % 3; HellegramSettings.setSendConfirmationDefault(ints[4]); break;
+            }
+            showHellegramSettingsDialog();
+        });
+        builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+        builder.setNegativeButton(LocaleController.getString(R.string.Close), null);
+        builder.show();
+    }
+    // === HELLEGRAM_FIX: hellegram_settings ===
 
     private void presentSettingFragment(BaseFragment fragment) {
         if (AndroidUtilities.isTablet() && LaunchActivity.instance != null && LaunchActivity.instance.getRightActionBarLayout() != null) {
@@ -932,6 +985,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 presentSettingFragment(new ScreenTimeActivity());
                 break;
             // === SCREEN_TIME_FEATURE END ===
+            // === HELLEGRAM_FIX: hellegram_settings ===
+            case 101:
+                showHellegramSettingsDialog();
+                break;
+            // === HELLEGRAM_FIX: hellegram_settings ===
             case 7:
                 presentSettingFragment(new FiltersSetupActivity());
                 break;
