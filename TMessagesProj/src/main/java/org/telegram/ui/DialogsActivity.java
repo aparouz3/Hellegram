@@ -13542,7 +13542,42 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
-    @Override
+    // === HELLEGRAM_FIX: reload_action ===
+    private void reloadConnections() {
+        boolean anyActivated = false;
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (!UserConfig.getInstance(a).isClientActivated()) {
+                continue;
+            }
+            anyActivated = true;
+            ConnectionsManager.getInstance(a).setAppPaused(false, false);
+            ConnectionsManager.getInstance(a).resumeNetworkMaybe();
+            ConnectionsManager.getInstance(a).checkConnection();
+            ConnectionsManager.getInstance(a).updateDcSettings();
+            if (SharedConfig.currentProxy != null) {
+                ConnectionsManager.setProxySettings(true, SharedConfig.currentProxy.settings);
+            }
+        }
+        if (!anyActivated) {
+            return;
+        }
+        final Activity parent = getParentActivity();
+        if (parent == null) {
+            return;
+        }
+        org.telegram.ui.Components.Bulletin.SimpleLayout layout =
+            new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
+        layout.textView.setText("Reconnecting...");
+        org.telegram.ui.Components.Bulletin.make(this, layout, 0).show();
+        AndroidUtilities.runOnUIThread(() -> {
+            int state = ConnectionsManager.getInstance(currentAccount).getConnectionState();
+            org.telegram.ui.Components.Bulletin.SimpleLayout layout2 =
+                new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
+            layout2.textView.setText(state == ConnectionsManager.ConnectionStateConnected ? "Connected" : "Still offline - check network/proxy");
+            org.telegram.ui.Components.Bulletin.make(DialogsActivity.this, layout2, 2500).show();
+        }, 15000);
+    }
+
     public boolean canParentTabsSlide(MotionEvent ev, boolean forward) {
         if (searchIsShowed || rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment()) {
             return false;
@@ -13679,6 +13714,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             args.putLong("user_id", UserConfig.getInstance(currentAccount).getClientUserId());
             presentFragment(new ChatActivity(args));
         });
+        // === HELLEGRAM_FIX: reload_action ===
+        io.add(R.drawable.msg_photo_rotate, "Reload", () -> reloadConnections());
         if (ApplicationLoader.applicationLoaderInstance != null) {
             ApplicationLoader.applicationLoaderInstance.addItemOptions(io);
         }

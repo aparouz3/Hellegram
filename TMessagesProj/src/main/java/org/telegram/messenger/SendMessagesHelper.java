@@ -7768,6 +7768,23 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         return uploadingMessagesIdDialogs.get(did, 0) > 0;
     }
 
+    // === HELLEGRAM_FIX: send_failure_diagnose ===
+    private static volatile boolean sendFailureDiagnosed;
+
+    private void diagnoseSendFailure(TLRPC.TL_error error) {
+        if (sendFailureDiagnosed) {
+            return;
+        }
+        sendFailureDiagnosed = true;
+        final String text = error != null && !TextUtils.isEmpty(error.text) ? error.text : "network";
+        AndroidUtilities.runOnUIThread(() -> {
+            BaseFragment fragment = LaunchActivity.getSafeLastFragment();
+            if (fragment != null) {
+                BulletinFactory.of(fragment).createSimpleBulletin(R.drawable.msg_info, text).show();
+            }
+        });
+    }
+
     protected void performSendMessageRequestMulti(final TLObject request, final ArrayList<MessageObject> msgObjs, final ArrayList<String> originalPaths, final ArrayList<Object> parentObjects, DelayedMessage delayedMessage, boolean scheduled) {
         for (int a = 0, size = msgObjs.size(); a < size; a++) {
             putToSendingMessages(msgObjs.get(a).messageOwner, scheduled);
@@ -8056,6 +8073,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     isSentError = true;
                 }
                 if (isSentError) {
+                    diagnoseSendFailure(error);
                     for (int i = 0; i < msgObjs.size(); i++) {
                         MessageObject msgObj = msgObjs.get(i);
                         TLRPC.Message newMsgObj = msgObj.messageOwner;
@@ -8597,6 +8615,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         isSentError = true;
                     }
                     if (isSentError) {
+                        diagnoseSendFailure(error);
                         getMessagesStorage().markMessageAsSendError(newMsgObj, scheduled ? 1 : 0);
                         newMsgObj.send_state = MessageObject.MESSAGE_SEND_STATE_SEND_ERROR;
                         if (error != null && error.text != null && error.text.startsWith("ALLOW_PAYMENT_REQUIRED_")) {

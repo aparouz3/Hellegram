@@ -47,6 +47,11 @@ public class ScreenTimeTracker {
 
     public static boolean antiDeleteEnabled = false;
 
+    // === HELLEGRAM_FIX: screentime_threading ===
+    // Serialize access to shared tracking state (reads from UI-second runnables, writes from
+    // onResume/onPause and possibly from the network thread at instance creation).
+    private final Object lock = new Object();
+
     private ScreenTimeTracker() {
         prefs = ApplicationLoader.applicationContext.getSharedPreferences("screentime", Context.MODE_PRIVATE);
         limitPrefs = ApplicationLoader.applicationContext.getSharedPreferences("screentime_limits", Context.MODE_PRIVATE);
@@ -70,6 +75,7 @@ public class ScreenTimeTracker {
     public void setAntiDeleteEnabled(boolean enabled) {
         antiDeleteEnabled = enabled;
         timerPrefs.edit().putBoolean("anti_delete_enabled", enabled).apply();
+        AntiDeleteStore.setEnabled(enabled); // === HELLEGRAM_FIX: antidelete_thread ===
     }
 
     public boolean toggleAntiDelete() {
@@ -87,6 +93,18 @@ public class ScreenTimeTracker {
     // ===== Pruning =====
 
     private void pruneIfNeeded() {
+        // === HELLEGRAM_FIX: screentime_threading ===
+        // Never prune on the calling thread (startup or UI-thread onResume): run on the global
+        // background queue so SharedPreferences getAll/apply() never block the UI thread.
+        Utilities.globalQueue.postRunnable(new Runnable() {
+            @Override
+            public void run() {
+                pruneIfNeededInternal();
+            }
+        });
+    }
+
+    private void pruneIfNeededInternal() {
         long now = System.currentTimeMillis();
         String today = ScreenTimeDateLogic.todayKey(TimeZone.getDefault());
         String lastPrune = prefs.getString("last_prune_day", "");
@@ -133,7 +151,7 @@ public class ScreenTimeTracker {
 
     // ===== Chat tracking =====
 
-    public void onChatResumed(long dialogId) {
+    public synchronized void onChatResumed(long dialogId) {
         if (otherTracking) {
             flushOther();
             otherTracking = false;
@@ -146,7 +164,7 @@ public class ScreenTimeTracker {
         pruneIfNeeded(); // once per day
     }
 
-    public void onChatPaused(long dialogId) {
+    public synchronized void onChatPaused(long dialogId) {
         flushCurrent();
         if (appInBackground) {
             tracking = false;
@@ -163,7 +181,7 @@ public class ScreenTimeTracker {
 
     // ===== Other (non-chat) screen time tracking =====
 
-    public void onOtherResumed() {
+    public synchronized void onOtherResumed() {
         appInBackground = false;
         if (tracking) {
             flushCurrent();
@@ -176,7 +194,7 @@ public class ScreenTimeTracker {
         }
     }
 
-    public void onOtherPaused() {
+    public synchronized void onOtherPaused() {
         appInBackground = true;
         flushCurrent();
         flushOther();
@@ -185,7 +203,7 @@ public class ScreenTimeTracker {
         otherTracking = false;
     }
 
-    private void flushOther() {
+    private synchronized void flushOther() {
         if (otherTracking && otherStartTime > 0) {
             long now = System.currentTimeMillis();
             long elapsed = now - otherStartTime;
@@ -213,7 +231,7 @@ public class ScreenTimeTracker {
         }
     }
 
-    public long getOtherTimeToday() {
+    public synchronized long getOtherTimeToday() {
         flushOther();
         if (otherTracking && otherStartTime > 0) {
             return prefs.getLong(todayKey() + "_other", 0) + (System.currentTimeMillis() - otherStartTime);
@@ -228,7 +246,7 @@ public class ScreenTimeTracker {
         return prefs.getLong(dayKey + "_other", 0);
     }
 
-    private void flushCurrent() {
+    private synchronized void flushCurrent() {
         if (tracking && currentDialogId != 0 && currentStartTime > 0) {
             long now = System.currentTimeMillis();
             long elapsed = now - currentStartTime;
@@ -253,7 +271,7 @@ public class ScreenTimeTracker {
         currentStartTime = System.currentTimeMillis();
     }
 
-    public long getLiveChatTime(long dialogId) {
+    public synchronized long getLiveChatTime(long dialogId) {
         long base = prefs.getLong(chatDayKey(todayKey(), dialogId), 0);
         if (tracking && currentDialogId == dialogId && currentStartTime > 0) {
             long now = System.currentTimeMillis();
@@ -312,7 +330,7 @@ public class ScreenTimeTracker {
         editor.apply();
     }
 
-    private void checkLimit(long dialogId, long totalMs) {
+    private synchronized void checkLimit(long dialogId, long totalMs) {
         long limit = getLimit(dialogId);
         if (limit > 0 && totalMs >= limit && !alreadyAlerted.contains(dialogId)) {
             alreadyAlerted.add(dialogId);
@@ -322,7 +340,7 @@ public class ScreenTimeTracker {
         }
     }
 
-    public boolean checkLimitLive(long dialogId) {
+    public synchronized boolean checkLimitLive(long dialogId) {
         long limit = getLimit(dialogId);
         if (limit <= 0) return false;
         long total = getLiveChatTime(dialogId);
@@ -395,11 +413,11 @@ public class ScreenTimeTracker {
 
     // ===== Listener =====
 
-    public void setLimitReachedListener(LimitReachedListener listener) {
+    public synchronized void setLimitReachedListener(LimitReachedListener listener) {
         this.limitListener = listener;
     }
 
-    public void resetAlert(long dialogId) {
+    public synchronized void resetAlert(long dialogId) {
         alreadyAlerted.remove(dialogId);
     }
 
@@ -445,7 +463,7 @@ public class ScreenTimeTracker {
 
     // ===== Data queries =====
 
-    public long getChatTimeToday(long dialogId) {
+    public synchronized long getChatTimeToday(long dialogId) {
         flushCurrent();
         return prefs.getLong(chatDayKey(todayKey(), dialogId), 0);
     }
@@ -457,7 +475,7 @@ public class ScreenTimeTracker {
         return prefs.getLong(chatDayKey(dayKey, dialogId), 0);
     }
 
-    public long getTodayTotal() {
+    public synchronized long getTodayTotal() {
         flushCurrent();
         flushOther();
         long total = 0;
@@ -674,7 +692,7 @@ public class ScreenTimeTracker {
         return LRI + result + PDI;
     }
 
-    public void resetToday() {
+    public synchronized void resetToday() {
         String prefix = todayKey() + "_";
         SharedPreferences.Editor editor = prefs.edit();
         for (String key : new ArrayList<>(prefs.getAll().keySet())) {

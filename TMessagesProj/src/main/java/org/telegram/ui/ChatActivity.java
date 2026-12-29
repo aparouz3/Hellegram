@@ -146,6 +146,7 @@ import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AntiDeleteStore;
+import org.telegram.messenger.HellegramSettings;
 import org.telegram.messenger.AppGlobalConfig;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BotForumHelper;
@@ -540,6 +541,46 @@ public class ChatActivity extends BaseFragment implements
             AndroidUtilities.runOnUIThread(this, 1000);
         }
     };
+
+    // === HELLEGRAM_FIX: reload_action ===
+    private void reloadConnections() {
+        // Manual soft-reconnect on every activated account: resume networking, re-apply
+        // the proxy so the native layer drops stale sockets and reconnects, then fetch missed updates.
+        boolean anyActivated = false;
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (!UserConfig.getInstance(a).isClientActivated()) {
+                continue;
+            }
+            anyActivated = true;
+            ConnectionsManager.getInstance(a).setAppPaused(false, false);
+            ConnectionsManager.getInstance(a).resumeNetworkMaybe();
+            ConnectionsManager.getInstance(a).checkConnection();
+            ConnectionsManager.getInstance(a).updateDcSettings();
+            if (SharedConfig.currentProxy != null) {
+                ConnectionsManager.setProxySettings(true, SharedConfig.currentProxy.settings);
+            }
+            MessagesController.getInstance(a).getDifference();
+            if (currentChat != null && (currentChat.megagroup || ChatObject.isChannel(currentChat))) {
+                MessagesController.getInstance(a).getChannelDifference(currentChat.id);
+            }
+        }
+        if (!anyActivated) {
+            return;
+        }
+        // Bulletin "Reconnecting..."; resolve once the connection state reaches connected,
+        // or report "Still offline - check network/proxy" after 15 s.
+        final Activity parent = getParentActivity();
+        if (parent == null) {
+            return;
+        }
+        reloadAwaitingConnection = true;
+        AndroidUtilities.cancelRunOnUIThread(reloadOfflineRunnable);
+        org.telegram.ui.Components.Bulletin.SimpleLayout layout =
+            new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
+        layout.textView.setText("Reconnecting...");
+        org.telegram.ui.Components.Bulletin.make(ChatActivity.this, layout, 0).show();
+        AndroidUtilities.runOnUIThread(reloadOfflineRunnable, 15000);
+    }
 
     private void updateScreenTimeTitle() {
         if (avatarContainer == null || dialog_id == 0) return;
@@ -1782,6 +1823,27 @@ public class ChatActivity extends BaseFragment implements
     private final static int screen_time_toggle = 74; // === SCREEN_TIME_FEATURE === (chat menu item id)
     private final static int forward_sensitivity = 75; // === FORWARD_SENSITIVITY === (chat menu item id)
     private final static int voice_changer = 76; // === VOICE_CHANGER === (chat menu item id)
+    private final static int reload_reconnect = 77; // === HELLEGRAM_FIX: reload_action ===
+    private final static int send_confirmation = 78; // === HELLEGRAM_FIX: send_confirmation ===
+    private boolean reloadAwaitingConnection;
+    private final Runnable reloadOfflineRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!reloadAwaitingConnection) {
+                return;
+            }
+            reloadAwaitingConnection = false;
+            int state = ConnectionsManager.getInstance(currentAccount).getConnectionState();
+            final Activity parent = getParentActivity();
+            if (parent == null) {
+                return;
+            }
+            org.telegram.ui.Components.Bulletin.SimpleLayout layout =
+                new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
+            layout.textView.setText(state == ConnectionsManager.ConnectionStateConnected ? "Connected" : "Still offline - check network/proxy");
+            org.telegram.ui.Components.Bulletin.make(ChatActivity.this, layout, 2500).show();
+        }
+    };
 
     private final static int id_chat_compose_panel = 1000;
 
@@ -3607,7 +3669,7 @@ public class ChatActivity extends BaseFragment implements
             }
             final boolean noforwards = (
                 chatActivity != null && chatActivity.isPeerNoForwards() ||
-                selectedView != null && selectedView.getMessageObject() != null && selectedView.getMessageObject().messageOwner != null && selectedView.getMessageObject().messageOwner.noforwards
+                selectedView != null && selectedView.getMessageObject() != null && selectedView.getMessageObject().messageOwner != null && selectedView.getMessageObject().messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions()
             );
             return !isFactCheck && (
                 chatActivity != null && chatActivity.getCurrentEncryptedChat() == null &&
@@ -3630,7 +3692,7 @@ public class ChatActivity extends BaseFragment implements
             }
             return chatActivity == null || !(
                 !DialogObject.isEncryptedDialog(chatActivity.getDialogId()) && chatActivity.isPeerNoForwards() ||
-                selectedView != null && selectedView.getMessageObject() != null && (selectedView.getMessageObject().messageOwner != null && selectedView.getMessageObject().messageOwner.noforwards)
+                selectedView != null && selectedView.getMessageObject() != null && (selectedView.getMessageObject().messageOwner != null && selectedView.getMessageObject().messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions())
             );
         }
 
@@ -4146,10 +4208,17 @@ public class ChatActivity extends BaseFragment implements
                     // === FORWARD_SENSITIVITY START === (per-chat forwarding sensitivity click handler)
                     org.telegram.messenger.ForwardSensitivity.showModePickerDialog(ChatActivity.this, dialog_id);
                     // === FORWARD_SENSITIVITY END ===
+                } else if (id == send_confirmation) {
+                    // === HELLEGRAM_FIX: send_confirmation === (per-chat send confirmation picker)
+                    org.telegram.messenger.SendSensitivity.showModePickerDialog(ChatActivity.this, dialog_id);
+                    // === HELLEGRAM_FIX: send_confirmation ===
                 } else if (id == voice_changer) {
                     // === VOICE_CHANGER START === (per-chat voice changer settings click handler)
                     org.telegram.messenger.partisan.voicechange.VoiceChangerUI.showSettingsDialog(ChatActivity.this, dialog_id);
                     // === VOICE_CHANGER END ===
+                } else if (id == reload_reconnect) {
+                    // === HELLEGRAM_FIX: reload_action ===
+                    reloadConnections();
                 } else if (id == search) {
                     openSearchWithText(isSupportedTags() ? "" : null);
                 } else if (id == translate) {
@@ -4566,10 +4635,17 @@ public class ChatActivity extends BaseFragment implements
             headerItem.lazilyAddSubItem(forward_sensitivity, R.drawable.msg_forward, "Forwarding Sensitivity");
             headerItem.showSubItem(forward_sensitivity);
             // === FORWARD_SENSITIVITY END ===
+            // === HELLEGRAM_FIX: send_confirmation === (add per-chat send confirmation to chat menu)
+            headerItem.lazilyAddSubItem(send_confirmation, R.drawable.msg_forward, "Send Confirmation");
+            headerItem.showSubItem(send_confirmation);
+            // === HELLEGRAM_FIX: send_confirmation ===
             // === VOICE_CHANGER START === (add per-chat voice changer to chat menu)
             headerItem.lazilyAddSubItem(voice_changer, R.drawable.msg_voicechat, "Voice Changer");
             headerItem.showSubItem(voice_changer);
             // === VOICE_CHANGER END ===
+            // === HELLEGRAM_FIX: reload_action ===
+            headerItem.lazilyAddSubItem(reload_reconnect, R.drawable.msg_photo_rotate, "Reload");
+            headerItem.showSubItem(reload_reconnect);
             if (ChatObject.isBoostSupported(currentChat) && (getUserConfig().isPremium() || ChatObject.isBoosted(chatInfo) || ChatObject.hasAdminRights(currentChat))) {
                 RLottieDrawable drawable = new RLottieDrawable(R.raw.boosts, dp(24), dp(24));
                 headerItem.lazilyAddSubItem(boost_group, drawable, LocaleController.getString(ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.BoostingBoostChannelMenu : R.string.BoostingBoostGroupMenu));
@@ -12947,7 +13023,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private boolean canSaveSelectedMessage(MessageObject messageObject) {
-        return !isPeerNoForwards() && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards) && !messageObject.isRoundOnce() && !messageObject.isVoiceOnce();
+        return !isPeerNoForwards() && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions()) && !messageObject.isRoundOnce() && !messageObject.isVoiceOnce();
     }
 
     private boolean hasSelectedNoforwardsMessage() {
@@ -12955,7 +13031,7 @@ public class ChatActivity extends BaseFragment implements
             for (int i = 0; i < selectedMessagesIds.length; ++i) {
                 for (int j = 0; j < selectedMessagesIds[i].size(); ++j) {
                     MessageObject msg = selectedMessagesIds[i].valueAt(j);
-                    if (msg != null && msg.messageOwner != null && msg.messageOwner.noforwards) {
+                    if (msg != null && msg.messageOwner != null && msg.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions()) {
                         return true;
                     }
                 }
@@ -14237,7 +14313,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void showTextSelectionHint(MessageObject messageObject) {
-        if (getParentActivity() == null || getMessagesController().isPeerNoForwards(messageObject.getDialogId()) || (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.noforwards)) {
+        if (getParentActivity() == null || getMessagesController().isPeerNoForwards(messageObject.getDialogId()) || (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions())) {
             return;
         }
         CharSequence text;
@@ -20430,7 +20506,7 @@ public class ChatActivity extends BaseFragment implements
             if (selectedMessagesIds[index].indexOfKey(messageObject.getId()) >= 0) {
                 selectedMessagesIds[index].remove(messageObject.getId());
                 if (!isReport()) {
-                    if ((messageObject.type == MessageObject.TYPE_TEXT || messageObject.isAnimatedEmoji() || messageObject.caption != null) && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards)) {
+                    if ((messageObject.type == MessageObject.TYPE_TEXT || messageObject.isAnimatedEmoji() || messageObject.caption != null) && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions())) {
                         selectedMessagesCanCopyIds[index].remove(messageObject.getId());
                     }
                     if (!messageObject.isAnimatedEmoji() && (messageObject.isSticker() || messageObject.isAnimatedSticker()) && MessageObject.isStickerHasSet(messageObject.getDocument())) {
@@ -20467,7 +20543,7 @@ public class ChatActivity extends BaseFragment implements
                 }
                 selectedMessagesIds[index].put(messageObject.getId(), messageObject);
                 if (!isReport()) {
-                    if ((messageObject.type == MessageObject.TYPE_TEXT || messageObject.isAnimatedEmoji() || messageObject.caption != null) && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards)) {
+                    if ((messageObject.type == MessageObject.TYPE_TEXT || messageObject.isAnimatedEmoji() || messageObject.caption != null) && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions())) {
                         selectedMessagesCanCopyIds[index].put(messageObject.getId(), messageObject);
                     }
                     if (!messageObject.isAnimatedEmoji() && (messageObject.isSticker() || messageObject.isAnimatedSticker()) && MessageObject.isStickerHasSet(messageObject.getDocument())) {
@@ -20652,7 +20728,7 @@ public class ChatActivity extends BaseFragment implements
                                 MessageObject msg = selectedMessagesIds[a].valueAt(i);
                                 if (msg == null) continue;
                                 if (msg.isVoiceOnce() || msg.isRoundOnce()) continue;
-                                if (msg.messageOwner.noforwards) continue;
+                                if (msg.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions()) continue;
                                 if (msg.isVoice() || msg.isRoundVideo())
                                     show = true;
                             }
@@ -21899,7 +21975,13 @@ public class ChatActivity extends BaseFragment implements
     }
 
     // === ANTI_DELETE === (mark messages that the sender deleted but we keep visible)
-    private void handleAntiDeleteHeld(Object... args) {
+    // === HELLEGRAM_FIX: antidelete_thread === (postNotificationName runs synchronously on the
+    // stage thread; touching messagesDict/chatAdapter must happen on the UI thread)
+    private void handleAntiDeleteHeld(final Object... args) {
+        AndroidUtilities.runOnUIThread(() -> handleAntiDeleteHeldOnUi(args));
+    }
+
+    private void handleAntiDeleteHeldOnUi(Object... args) {
         if (args.length == 0 || !(args[0] instanceof ArrayList)) return;
         ArrayList<Integer> ids = (ArrayList<Integer>) args[0];
         if (ids.isEmpty()) return;
@@ -21921,8 +22003,13 @@ public class ChatActivity extends BaseFragment implements
                 }
             }
             if (obj != null && !obj.antiDeleteHeld) {
+                // === HELLEGRAM_FIX: antidelete_thread === (ids repeat across dialogs: only mark our own)
+                long objDialogId = obj.getDialogId();
+                if (objDialogId != dialog_id && objDialogId != mergeDialogId) {
+                    continue;
+                }
                 obj.antiDeleteHeld = true;
-                AntiDeleteStore.markHeld(this.dialog_id, mid);
+                AntiDeleteStore.markHeld(objDialogId, mid);
                 updated = true;
             }
         }
@@ -23355,6 +23442,18 @@ public class ChatActivity extends BaseFragment implements
             }
         } else if (id == NotificationCenter.didUpdateConnectionState) {
             int state = ConnectionsManager.getInstance(account).getConnectionState();
+            // === HELLEGRAM_FIX: reload_action ===
+            if (state == ConnectionsManager.ConnectionStateConnected && reloadAwaitingConnection && account == currentAccount) {
+                reloadAwaitingConnection = false;
+                AndroidUtilities.cancelRunOnUIThread(reloadOfflineRunnable);
+                final Activity parent = getParentActivity();
+                if (parent != null) {
+                    org.telegram.ui.Components.Bulletin.SimpleLayout layout =
+                        new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
+                    layout.textView.setText("Connected");
+                    org.telegram.ui.Components.Bulletin.make(ChatActivity.this, layout, 2500).show();
+                }
+            }
         } else if (id == NotificationCenter.chatOnlineCountDidLoad) {
             Long chatId = (Long) args[0];
             if (chatInfo == null || currentChat == null || currentChat.id != chatId) {
@@ -31463,6 +31562,10 @@ public class ChatActivity extends BaseFragment implements
             }
         });
         tracker.checkLimitLive(dialog_id);
+        // === HELLEGRAM_FIX: screentime_threading ===
+        // Cancel any previously posted runnable before posting a new one, so chat switches
+        // (onPause then onResume) never stack duplicate 1-second loops.
+        AndroidUtilities.cancelRunOnUIThread(screenTimeTitleRunnable);
         AndroidUtilities.runOnUIThread(screenTimeTitleRunnable, 1000);
         // === SCREEN_TIME_FEATURE END ===
         checkShowBlur(false);
@@ -31699,6 +31802,10 @@ public class ChatActivity extends BaseFragment implements
         // === SCREEN_TIME_FEATURE START === (onPause: stop title timer + flush accumulated time)
         AndroidUtilities.cancelRunOnUIThread(screenTimeTitleRunnable);
         org.telegram.messenger.ScreenTimeTracker.getInstance().onChatPaused(dialog_id);
+        // === HELLEGRAM_FIX: screentime_threading ===
+        // Clear the limit-reached listener so a stale reference to this activity never fires
+        // after the chat is left (the next resumed chat sets its own listener).
+        org.telegram.messenger.ScreenTimeTracker.getInstance().setLimitReachedListener(null);
         // === SCREEN_TIME_FEATURE END ===
         scrolling = false;
         if (scrimPopupWindow != null) {
@@ -32640,7 +32747,7 @@ public class ChatActivity extends BaseFragment implements
             allowPin = false;
         }
         allowPin = allowPin && message.getId() > 0 && (message.messageOwner.action == null || message.messageOwner.action instanceof TLRPC.TL_messageActionEmpty) && !message.isExpiredStory() && message.type != MessageObject.TYPE_STORY_MENTION;
-        boolean noforwards = isPeerNoForwards() || message.messageOwner.noforwards || getDialogId() == UserObject.VERIFY;
+        boolean noforwards = isPeerNoForwards() || message.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions() || getDialogId() == UserObject.VERIFY;
         boolean noforwardsOrPaidMedia = noforwards || message.type == MessageObject.TYPE_PAID_MEDIA;
         boolean allowUnpin = message.getDialogId() != mergeDialogId && allowPin && (pinnedMessageObjects.containsKey(message.getId()) || groupedMessages != null && !groupedMessages.messages.isEmpty() && pinnedMessageObjects.containsKey(groupedMessages.messages.get(0).getId())) && !message.isExpiredStory();
         boolean allowEdit = message.canEditMessage(currentChat) && !chatActivityEnterView.hasAudioToSend() && message.getDialogId() != mergeDialogId && message.type != MessageObject.TYPE_STORY && message.type != MessageObject.TYPE_POLL;
@@ -33996,7 +34103,7 @@ public class ChatActivity extends BaseFragment implements
                     }
                 }
 
-                boolean showNoForwards = (isPeerNoForwards() || message.messageOwner.noforwards && currentUser != null && currentUser.bot) && message.messageOwner.action == null && message.isSent() && !message.isEditing() && chatMode != MODE_SCHEDULED && chatMode != MODE_SAVED && getDialogId() != UserObject.VERIFY;
+                boolean showNoForwards = (isPeerNoForwards() || message.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions() && currentUser != null && currentUser.bot) && message.messageOwner.action == null && message.isSent() && !message.isEditing() && chatMode != MODE_SCHEDULED && chatMode != MODE_SAVED && getDialogId() != UserObject.VERIFY;
                 scrimPopupContainerLayout.addView(popupLayout, LayoutHelper.createLinearRelatively(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT, isReactionsAvailable ? 16 : 0, 0, isReactionsAvailable ? 36 : 0, 0));
                 scrimPopupContainerLayout.setPopupWindowLayout(popupLayout);
                 if (showNoForwards) {
@@ -35426,7 +35533,7 @@ public class ChatActivity extends BaseFragment implements
             }
             case OPTION_REPLY: {
                 if (selectedObject != null && currentChat != null && (ChatObject.isNotInChat(currentChat) && !ChatObject.isMonoForum(currentChat) && !isThreadChat() || ChatObject.isChannel(currentChat) && !ChatObject.canPost(currentChat) && !currentChat.megagroup || !ChatObject.canSendMessages(currentChat))) {
-                    if (selectedObject.messageOwner != null && selectedObject.messageOwner.noforwards) {
+                    if (selectedObject.messageOwner != null && selectedObject.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions()) {
                         return;
                     }
                     MessageObject messageObject = selectedObject;
@@ -38048,7 +38155,7 @@ public class ChatActivity extends BaseFragment implements
                     builder.setTitleMultipleLines(true);
                 }
                 final int finalTimestamp = timestamp;
-                boolean noforwards = isPeerNoForwards() || (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.noforwards);
+                boolean noforwards = isPeerNoForwards() || (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions());
                 builder.setItems(noforwards ? new CharSequence[] {LocaleController.getString(R.string.Open)} : new CharSequence[]{LocaleController.getString(R.string.Open), LocaleController.getString(R.string.Copy)}, (dialog, which) -> {
                     if (which == 0) {
                         if (str.startsWith("video?")) {
@@ -38421,7 +38528,7 @@ public class ChatActivity extends BaseFragment implements
         if (url == null || getParentActivity() == null) {
             return;
         }
-        boolean noforwards = isPeerNoForwards() || (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.noforwards);
+        boolean noforwards = isPeerNoForwards() || (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions());
         if (url instanceof URLSpanMono) {
             if (!noforwards || getDialogId() == UserObject.VERIFY) {
                 ((URLSpanMono) url).copyToClipboard();
@@ -41410,7 +41517,7 @@ public class ChatActivity extends BaseFragment implements
                 && messageObject.messageOwner != null
                 && chatMode != MODE_SCHEDULED
                 && !isPeerNoForwards()
-                && !messageObject.messageOwner.noforwards
+                && !messageObject.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions()
                 && messageObject.type != MessageObject.TYPE_PAID_MEDIA;
         }
 
@@ -47396,7 +47503,7 @@ public class ChatActivity extends BaseFragment implements
             allowPin = false;
         }
         allowPin = allowPin && message.getId() > 0 && (message.messageOwner.action == null || message.messageOwner.action instanceof TLRPC.TL_messageActionEmpty) && !message.isExpiredStory() && message.type != MessageObject.TYPE_STORY_MENTION;
-        boolean noforwards = isPeerNoForwards() || message.messageOwner.noforwards || getDialogId() == UserObject.VERIFY;
+        boolean noforwards = isPeerNoForwards() || message.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions() || getDialogId() == UserObject.VERIFY;
         boolean noforwardsOrPaidMedia = noforwards || message.type == MessageObject.TYPE_PAID_MEDIA;
         boolean allowUnpin = !isEphemeral && message.getDialogId() != mergeDialogId && allowPin && (pinnedMessageObjects.containsKey(message.getId()) || groupedMessages != null && !groupedMessages.messages.isEmpty() && pinnedMessageObjects.containsKey(groupedMessages.messages.get(0).getId())) && !message.isExpiredStory();
         boolean allowEdit = !isEphemeral && message.canEditMessage(currentChat) && !chatActivityEnterView.hasAudioToSend() && message.getDialogId() != mergeDialogId && message.type != MessageObject.TYPE_STORY && message.type != MessageObject.TYPE_POLL;

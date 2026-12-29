@@ -82,7 +82,7 @@ public final class RoundVideoPip implements PipContent {
         if (message == null) {
             return false;
         }
-        if (message.isRoundOnce() || message.messageOwner != null && message.messageOwner.noforwards) {
+        if (message.isRoundOnce() || message.messageOwner != null && message.messageOwner.noforwards && !org.telegram.messenger.HellegramSettings.ignoreContentRestrictions()) {
             return true;
         }
         final long dialogId = message.getDialogId();

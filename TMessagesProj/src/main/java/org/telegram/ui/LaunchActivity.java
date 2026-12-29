@@ -109,6 +109,7 @@ import org.telegram.messenger.BotGuardHelper;
 import org.telegram.messenger.BotWebViewVibrationEffect;
 import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.BuildVars;
+import org.telegram.messenger.CrashCapture;
 import org.telegram.messenger.ChannelBoostsController;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.ContactsController;
@@ -141,6 +142,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
+import org.telegram.messenger.HellegramSettings;
 import org.telegram.utils.pip.PipCoordinator;
 import org.telegram.messenger.utils.FrameMetricsOverlayView;
 import org.telegram.messenger.utils.LeakDetector;
@@ -281,6 +283,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     public ArrayList<INavigationLayout> sheetFragmentsStack = new ArrayList<>();
 
     private boolean finished;
+    // === HELLEGRAM_FIX: crash_capture ===
+    private boolean crashReportChecked;
     private String videoPath;
     private String voicePath;
     private CharSequence sendingText;
@@ -7324,6 +7328,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             whenResumed.run();
             whenResumed = null;
         }
+        // === HELLEGRAM_FIX: crash_capture ===
+        checkCrashReport();
 
         if (MessagesController.getInstance(currentAccount).hasSetupEmailSuggestion()) {
             // Re-check if the user updated their email from another client
@@ -8233,6 +8239,32 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (staticInstanceForAlerts != null) {
             staticInstanceForAlerts.checkFreeDiscSpace(force);
         }
+    }
+
+    // === HELLEGRAM_FIX: crash_capture ===
+    private void checkCrashReport() {
+        if (crashReportChecked) {
+            return;
+        }
+        crashReportChecked = true;
+        if (!HellegramSettings.showCrashReportOnNextStart()) {
+            return;
+        }
+        final String report = CrashCapture.consumeReport();
+        if (report == null) {
+            return;
+        }
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                AlertDialog.Builder builder = new AlertDialog.Builder(LaunchActivity.this);
+                builder.setTitle("ReportCrash");
+                builder.setMessage(report);
+                builder.setPositiveButton("OK", null);
+                builder.setNegativeButton("DontShow", null);
+                builder.show();
+            }
+        });
     }
 
     private void showLanguageAlertInternal(LocaleController.LocaleInfo systemInfo, LocaleController.LocaleInfo englishInfo, String systemLang) {

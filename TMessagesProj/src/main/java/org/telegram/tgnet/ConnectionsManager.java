@@ -43,6 +43,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.PushListenerController;
+import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.StatsController;
 import org.telegram.messenger.UserConfig;
@@ -132,6 +133,9 @@ public class ConnectionsManager extends BaseController {
     private int connectionState;
     private AtomicInteger lastRequestToken = new AtomicInteger(1);
     private int appResumeCount;
+    // === HELLEGRAM_FIX: reload_watchdog ===
+    private long reloadWatchdogStartTime; // 0 = not timing
+    private long lastReloadWatchdogTime;  // 0 = never fired
 
     private static AsyncTask currentTask;
 
@@ -872,6 +876,31 @@ public class ConnectionsManager extends BaseController {
         AndroidUtilities.runOnUIThread(() -> {
             getInstance(currentAccount).connectionState = state;
             FeedReports.connectionChanged(currentAccount, state); // reads in flight at a drop (O7)
+            // === HELLEGRAM_FIX: reload_watchdog ===
+            ConnectionsManager cm = getInstance(currentAccount);
+            boolean connecting = state == ConnectionStateConnecting || state == ConnectionStateWaitingForNetwork;
+            long now = System.currentTimeMillis();
+            if (connecting && ApplicationLoader.isNetworkOnline() && cm.appResumeCount > 0) {
+                if (cm.reloadWatchdogStartTime == 0) {
+                    cm.reloadWatchdogStartTime = now;
+                } else if (now - cm.reloadWatchdogStartTime > 25000 && now - cm.lastReloadWatchdogTime > 60000) {
+                    cm.lastReloadWatchdogTime = now;
+                    cm.reloadWatchdogStartTime = 0;
+                    cm.setAppPaused(false, false);
+                    cm.resumeNetworkMaybe();
+                    cm.checkConnection();
+                    cm.updateDcSettings();
+                    if (SharedConfig.currentProxy != null) {
+                        setProxySettings(true, SharedConfig.currentProxy.settings);
+                    }
+                    MessagesController.getInstance(currentAccount).getDifference();
+                }
+            } else if (cm.reloadWatchdogStartTime != 0) {
+                cm.reloadWatchdogStartTime = 0;
+                if (state == ConnectionStateConnected) {
+                    SendMessagesHelper.getInstance(currentAccount).checkUnsentMessages();
+                }
+            }
             AccountInstance.getInstance(currentAccount).getNotificationCenter().postNotificationName(NotificationCenter.didUpdateConnectionState);
         });
     }

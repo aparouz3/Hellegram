@@ -612,7 +612,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private final static int add_photo = 36;
     private final static int gift_premium = 38;
     private final static int channel_stories = 39;
-    private final static int edit_color = 40;
+    private final static int edit_color = 40; // === HELLEGRAM_FIX: reload_action (profile menu item id)
+    private final static int reload_reconnect = 77; // === HELLEGRAM_FIX: reload_action ===
     private final static int edit_profile = 41;
     private final static int copy_link_profile = 42;
     private final static int set_username = 43;
@@ -3001,6 +3002,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     finishFragment();
                 } else if (id == block_contact) {
                     onBlockContactClicked(false);
+                } else if (id == reload_reconnect) {
+                    reloadConnections();
                 } else if (id == add_contact) {
                     TLRPC.User user = getMessagesController().getUser(userId);
                     Bundle args = new Bundle();
@@ -10543,7 +10546,42 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
 
-    @Override
+    // === HELLEGRAM_FIX: reload_action ===
+    private void reloadConnections() {
+        boolean anyActivated = false;
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (!UserConfig.getInstance(a).isClientActivated()) {
+                continue;
+            }
+            anyActivated = true;
+            ConnectionsManager.getInstance(a).setAppPaused(false, false);
+            ConnectionsManager.getInstance(a).resumeNetworkMaybe();
+            ConnectionsManager.getInstance(a).checkConnection();
+            ConnectionsManager.getInstance(a).updateDcSettings();
+            if (SharedConfig.currentProxy != null) {
+                ConnectionsManager.setProxySettings(true, SharedConfig.currentProxy.settings);
+            }
+        }
+        if (!anyActivated) {
+            return;
+        }
+        final Activity parent = getParentActivity();
+        if (parent == null) {
+            return;
+        }
+        org.telegram.ui.Components.Bulletin.SimpleLayout layout =
+            new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
+        layout.textView.setText("Reconnecting...");
+        org.telegram.ui.Components.Bulletin.make(this, layout, 0).show();
+        AndroidUtilities.runOnUIThread(() -> {
+            int state = ConnectionsManager.getInstance(currentAccount).getConnectionState();
+            org.telegram.ui.Components.Bulletin.SimpleLayout layout2 =
+                new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
+            layout2.textView.setText(state == ConnectionsManager.ConnectionStateConnected ? "Connected" : "Still offline - check network/proxy");
+            org.telegram.ui.Components.Bulletin.make(ProfileActivity.this, layout2, 2500).show();
+        }, 15000);
+    }
+
     public boolean canParentTabsSlide(MotionEvent ev, boolean forward) {
         return isSwipeBackEnabled(ev);
     }
@@ -13327,6 +13365,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (selfUser && !myProfile) {
             otherItem.addSubItem(logout, R.drawable.msg_leave, LocaleController.getString(R.string.LogOut));
         }
+        // === HELLEGRAM_FIX: reload_action ===
+        otherItem.addSubItem(reload_reconnect, R.drawable.msg_photo_rotate, "Reload");
+
         if (!isPulledDown) {
             otherItem.hideSubItem(gallery_menu_save);
             otherItem.hideSubItem(set_as_main);

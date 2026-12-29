@@ -4638,6 +4638,9 @@ public class MessagesController extends BaseController implements NotificationCe
         if (chat == null) {
             return false;
         }
+        if (HellegramSettings.ignoreContentRestrictions()) {
+            return false;
+        }
         if (chat.migrated_to != null) {
             TLRPC.Chat migratedTo = getChat(chat.migrated_to.channel_id);
             if (migratedTo != null) {
@@ -4661,6 +4664,9 @@ public class MessagesController extends BaseController implements NotificationCe
 
     public boolean isUserNoForwards(TLRPC.UserFull userFull) {
         if (userFull == null) {
+            return false;
+        }
+        if (HellegramSettings.ignoreContentRestrictions()) {
             return false;
         }
 
@@ -14776,7 +14782,7 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
-    private void getChannelDifference(long channelId) {
+    public void getChannelDifference(long channelId) {
         getChannelDifference(channelId, 0, 0, null);
     }
 
@@ -17073,7 +17079,7 @@ public class MessagesController extends BaseController implements NotificationCe
             } else if (baseUpdate instanceof TL_update.TL_updateDeleteMessages) {
                 TL_update.TL_updateDeleteMessages update = (TL_update.TL_updateDeleteMessages) baseUpdate;
                 // === ANTI_DELETE === (keep other users' deleted messages visible)
-                if (!org.telegram.messenger.ScreenTimeTracker.antiDeleteEnabled) {
+                if (!org.telegram.messenger.AntiDeleteStore.isEnabled()) { // === HELLEGRAM_FIX: antidelete_thread ===
                     if (deletedMessages == null) {
                         deletedMessages = new LongSparseArray<>();
                     }
@@ -17609,7 +17615,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     FileLog.d(baseUpdate + " channelId = " + update.channel_id);
                 }
                 // === ANTI_DELETE === (keep other users' deleted messages visible)
-                if (!org.telegram.messenger.ScreenTimeTracker.antiDeleteEnabled) {
+                if (!org.telegram.messenger.AntiDeleteStore.isEnabled()) { // === HELLEGRAM_FIX: antidelete_thread ===
                     if (deletedMessages == null) {
                         deletedMessages = new LongSparseArray<>();
                     }
@@ -20992,6 +20998,9 @@ public class MessagesController extends BaseController implements NotificationCe
         if (reasons.isEmpty()) {
             return null;
         }
+        if (HellegramSettings.ignoreContentRestrictions()) {
+            return null;
+        }
         for (int a = 0, N = reasons.size(); a < N; a++) {
             TLRPC.RestrictionReason reason = reasons.get(a);
             if (ignoreRestrictionReasons != null && ignoreRestrictionReasons.contains(reason.reason)) continue;
@@ -21009,6 +21018,9 @@ public class MessagesController extends BaseController implements NotificationCe
 
     public boolean isSensitive(ArrayList<TLRPC.RestrictionReason> reasons) {
         if (reasons == null || reasons.isEmpty()) {
+            return false;
+        }
+        if (HellegramSettings.ignoreContentRestrictions()) {
             return false;
         }
         for (int a = 0, N = reasons.size(); a < N; a++) {

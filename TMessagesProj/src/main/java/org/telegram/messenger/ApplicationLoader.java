@@ -317,6 +317,8 @@ public class ApplicationLoader extends Application {
         final String helloWorld = AndroidUtilities.getHelloWorld();
 
         AntiDeleteStore.init(); // === ANTI_DELETE === (warm the persistent held-messages store early)
+        // === HELLEGRAM_FIX: crash_capture ===
+        CrashCapture.install();
 
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d(helloWorld);

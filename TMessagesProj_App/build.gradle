@@ -72,8 +72,9 @@ android {
 
     buildTypes {
         debug {
-            debuggable true
-            jniDebuggable true
+            // === HELLEGRAM_FIX: debug_flags ===
+            debuggable false
+            jniDebuggable false
             signingConfig signingConfigs.debug
             applicationIdSuffix ".beta"
             minifyEnabled false
