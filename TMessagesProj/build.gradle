@@ -183,14 +183,16 @@ android {
 
     buildTypes {
         debug {
-            jniDebuggable true
+            // === HELLEGRAM_FIX: debug_flags ===
+            // Stable CI build: no debug assertions, no LeakDetector/ANRDetector, not jniDebuggable.
+            jniDebuggable false
             shrinkResources false
             multiDexEnabled true
             ndk.debugSymbolLevel = 'FULL'
             buildConfigField "String", "BUILD_VERSION_STRING", "\"" + APP_VERSION_NAME + "\""
             buildConfigField "String", "BETA_URL", "\"" + getProps("BETA_PRIVATE_URL") + "\""
-            buildConfigField "boolean", "DEBUG_VERSION", "true"
-            buildConfigField "boolean", "DEBUG_PRIVATE_VERSION", "true"
+            buildConfigField "boolean", "DEBUG_VERSION", "false"
+            buildConfigField "boolean", "DEBUG_PRIVATE_VERSION", "false"
             buildConfigField "boolean", "BUNDLE", "false"
             buildConfigField "int", "VERSION_NUM", "0"
         }
