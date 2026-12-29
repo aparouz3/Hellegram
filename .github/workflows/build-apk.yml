@@ -113,6 +113,14 @@ jobs:
         CMAKE_BUILD_PARALLEL_LEVEL: '4'
         USE_CCACHE: '1'
 
+    - name: Upload APK artifact (batch-2)
+      if: github.ref == 'refs/heads/batch-2'
+      uses: actions/upload-artifact@v4
+      with:
+        name: hellegram-apk-batch-2
+        path: TMessagesProj_App/build/outputs/apk/afat/debug/*.apk
+        retention-days: 30
+
     - name: Publish Release (latest-build)
       if: github.ref == 'refs/heads/restore-1725930' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
       env:
