@@ -10548,6 +10548,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     // === HELLEGRAM_FIX: reload_action ===
     private void reloadConnections() {
+        if (!HellegramReload.tryBegin()) {
+            return;
+        }
+        // Manual soft-reconnect: only the minimum calls that also work with a proxy.
+        // NEVER re-apply proxy settings here - that restarts the native proxy connection.
         boolean anyActivated = false;
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             if (!UserConfig.getInstance(a).isClientActivated()) {
@@ -10557,29 +10562,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             ConnectionsManager.getInstance(a).setAppPaused(false, false);
             ConnectionsManager.getInstance(a).resumeNetworkMaybe();
             ConnectionsManager.getInstance(a).checkConnection();
-            ConnectionsManager.getInstance(a).updateDcSettings();
-            if (SharedConfig.currentProxy != null) {
-                ConnectionsManager.setProxySettings(true, SharedConfig.currentProxy.settings);
-            }
+            MessagesController.getInstance(a).getDifference();
         }
         if (!anyActivated) {
             return;
         }
-        final Activity parent = getParentActivity();
-        if (parent == null) {
-            return;
-        }
-        org.telegram.ui.Components.Bulletin.SimpleLayout layout =
-            new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
-        layout.textView.setText("Reconnecting...");
-        org.telegram.ui.Components.Bulletin.make(this, layout, 0).show();
-        AndroidUtilities.runOnUIThread(() -> {
-            int state = ConnectionsManager.getInstance(currentAccount).getConnectionState();
-            org.telegram.ui.Components.Bulletin.SimpleLayout layout2 =
-                new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
-            layout2.textView.setText(state == ConnectionsManager.ConnectionStateConnected ? "Connected" : "Still offline - check network/proxy");
-            org.telegram.ui.Components.Bulletin.make(ProfileActivity.this, layout2, 2500).show();
-        }, 15000);
+        HellegramReload.showReconnecting(this);
     }
 
     public boolean canParentTabsSlide(MotionEvent ev, boolean forward) {

@@ -544,8 +544,11 @@ public class ChatActivity extends BaseFragment implements
 
     // === HELLEGRAM_FIX: reload_action ===
     private void reloadConnections() {
-        // Manual soft-reconnect on every activated account: resume networking, re-apply
-        // the proxy so the native layer drops stale sockets and reconnects, then fetch missed updates.
+        if (!HellegramReload.tryBegin()) {
+            return;
+        }
+        // Manual soft-reconnect: only the minimum calls that also work with a proxy.
+        // NEVER re-apply proxy settings here - that restarts the native proxy connection.
         boolean anyActivated = false;
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             if (!UserConfig.getInstance(a).isClientActivated()) {
@@ -555,10 +558,6 @@ public class ChatActivity extends BaseFragment implements
             ConnectionsManager.getInstance(a).setAppPaused(false, false);
             ConnectionsManager.getInstance(a).resumeNetworkMaybe();
             ConnectionsManager.getInstance(a).checkConnection();
-            ConnectionsManager.getInstance(a).updateDcSettings();
-            if (SharedConfig.currentProxy != null) {
-                ConnectionsManager.setProxySettings(true, SharedConfig.currentProxy.settings);
-            }
             MessagesController.getInstance(a).getDifference();
             if (currentChat != null && (currentChat.megagroup || ChatObject.isChannel(currentChat))) {
                 MessagesController.getInstance(a).getChannelDifference(currentChat.id);
@@ -567,19 +566,7 @@ public class ChatActivity extends BaseFragment implements
         if (!anyActivated) {
             return;
         }
-        // Bulletin "Reconnecting..."; resolve once the connection state reaches connected,
-        // or report "Still offline - check network/proxy" after 15 s.
-        final Activity parent = getParentActivity();
-        if (parent == null) {
-            return;
-        }
-        reloadAwaitingConnection = true;
-        AndroidUtilities.cancelRunOnUIThread(reloadOfflineRunnable);
-        org.telegram.ui.Components.Bulletin.SimpleLayout layout =
-            new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
-        layout.textView.setText("Reconnecting...");
-        org.telegram.ui.Components.Bulletin.make(ChatActivity.this, layout, 0).show();
-        AndroidUtilities.runOnUIThread(reloadOfflineRunnable, 15000);
+        HellegramReload.showReconnecting(ChatActivity.this);
     }
 
     private void updateScreenTimeTitle() {
@@ -1825,25 +1812,6 @@ public class ChatActivity extends BaseFragment implements
     private final static int voice_changer = 76; // === VOICE_CHANGER === (chat menu item id)
     private final static int reload_reconnect = 77; // === HELLEGRAM_FIX: reload_action ===
     private final static int send_confirmation = 78; // === HELLEGRAM_FIX: send_confirmation ===
-    private boolean reloadAwaitingConnection;
-    private final Runnable reloadOfflineRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (!reloadAwaitingConnection) {
-                return;
-            }
-            reloadAwaitingConnection = false;
-            int state = ConnectionsManager.getInstance(currentAccount).getConnectionState();
-            final Activity parent = getParentActivity();
-            if (parent == null) {
-                return;
-            }
-            org.telegram.ui.Components.Bulletin.SimpleLayout layout =
-                new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
-            layout.textView.setText(state == ConnectionsManager.ConnectionStateConnected ? "Connected" : "Still offline - check network/proxy");
-            org.telegram.ui.Components.Bulletin.make(ChatActivity.this, layout, 2500).show();
-        }
-    };
 
     private final static int id_chat_compose_panel = 1000;
 
@@ -23442,18 +23410,6 @@ public class ChatActivity extends BaseFragment implements
             }
         } else if (id == NotificationCenter.didUpdateConnectionState) {
             int state = ConnectionsManager.getInstance(account).getConnectionState();
-            // === HELLEGRAM_FIX: reload_action ===
-            if (state == ConnectionsManager.ConnectionStateConnected && reloadAwaitingConnection && account == currentAccount) {
-                reloadAwaitingConnection = false;
-                AndroidUtilities.cancelRunOnUIThread(reloadOfflineRunnable);
-                final Activity parent = getParentActivity();
-                if (parent != null) {
-                    org.telegram.ui.Components.Bulletin.SimpleLayout layout =
-                        new org.telegram.ui.Components.Bulletin.SimpleLayout(parent, getResourceProvider());
-                    layout.textView.setText("Connected");
-                    org.telegram.ui.Components.Bulletin.make(ChatActivity.this, layout, 2500).show();
-                }
-            }
         } else if (id == NotificationCenter.chatOnlineCountDidLoad) {
             Long chatId = (Long) args[0];
             if (chatInfo == null || currentChat == null || currentChat.id != chatId) {
