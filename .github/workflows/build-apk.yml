@@ -103,8 +103,8 @@ jobs:
     - name: Build Debug APK
       run: ./gradlew :TMessagesProj_App:assembleAfatDebug --no-daemon --stacktrace --max-workers=4
       env:
-        APP_VERSION_CODE: 7038
-        APP_VERSION_NAME: 13.4.6-b2
+        APP_VERSION_CODE: 7039
+        APP_VERSION_NAME: 13.4.6-b3
         APP_PACKAGE: org.telegram.messenger
         IS_PRIVATE: false
         RELEASE_KEY_PASSWORD: android
@@ -113,21 +113,28 @@ jobs:
         CMAKE_BUILD_PARALLEL_LEVEL: '4'
         USE_CCACHE: '1'
 
-    - name: Upload APK artifact (batch-2)
-      if: github.ref == 'refs/heads/batch-2'
+    - name: Upload APK artifact
       uses: actions/upload-artifact@v4
       with:
-        name: hellegram-apk-batch-2
+        name: hellegram-apk-${{ github.sha }}
         path: TMessagesProj_App/build/outputs/apk/afat/debug/*.apk
         retention-days: 30
 
-    - name: Publish Release (latest-build)
-      if: github.ref == 'refs/heads/restore-1725930' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    - name: Publish prerelease build (unique tag, never latest-build)
+      if: github.ref != 'refs/heads/restore-1725930' && github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main'
       env:
         GH_TOKEN: ${{ github.token }}
+        APP_VERSION_NAME: 13.4.6-b3
       run: |
-        gh release delete latest-build --yes --cleanup-tag 2>/dev/null || true
-        cp TMessagesProj_App/build/outputs/apk/afat/debug/*.apk /tmp/Hellegram-APK.apk
-        gh release create latest-build /tmp/Hellegram-APK.apk \
-          --title "Hellegram — جدیدترین بیلد" \
-          --notes "Build from commit \`${{ github.sha }}\`"
+        SHORT="${GITHUB_SHA::7}"
+        TAG="build-${APP_VERSION_NAME}-${SHORT}"
+        APK="Hellegram-${APP_VERSION_NAME}-${SHORT}.apk"
+        cp TMessagesProj_App/build/outputs/apk/afat/debug/*.apk "$APK"
+        if gh release view "$TAG" >/dev/null 2>&1; then
+          # same tag = same version + same commit = same build; clobber only itself
+          gh release upload "$TAG" "$APK" --clobber
+        else
+          gh release create "$TAG" "$APK" --prerelease \
+            --title "$TAG" \
+            --notes "Branch: ${GITHUB_REF_NAME}"$'\n'"Commit: ${GITHUB_SHA}"$'\n'"Hellegram ${APP_VERSION_NAME} build ${SHORT}"
+        fi
