@@ -683,6 +683,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int forwardSensitivityRow; // === FORWARD_SENSITIVITY === (field)
     private int voiceChangerRow; // === VOICE_CHANGER === (field)
     private int antiDeleteRow; // === ANTI_DELETE === (field)
+    private int sendConfirmationRow; // === HELLEGRAM_FIX: send_confirmation === (field)
     private int notificationsDividerRow;
     private int notificationsRow;
     private int bizHoursRow;
@@ -4784,23 +4785,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 org.telegram.messenger.partisan.voicechange.VoiceChangerUI.showSettingsDialog(ProfileActivity.this, getDialogId(), () -> updateListAnimated(false));
                 // === VOICE_CHANGER END ===
             } else if (position == antiDeleteRow) {
-                // === ANTI_DELETE START === (toggle anti-delete from profile; ask before enabling AND disabling)
-                org.telegram.messenger.ScreenTimeTracker stAd = org.telegram.messenger.ScreenTimeTracker.getInstance();
-                if (getParentActivity() != null) {
-                    boolean antiDeleteOn = stAd.isAntiDeleteEnabled();
-                    AlertDialog.Builder adBuilder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
-                    adBuilder.setTitle(antiDeleteOn ? "Disable Anti-Delete?" : "Enable Anti-Delete?");
-                    adBuilder.setMessage(antiDeleteOn
-                            ? "When disabled, messages deleted by the other person will no longer be kept visible in this chat."
-                            : "When enabled, messages deleted by the other person stay visible in this chat.");
-                    adBuilder.setPositiveButton(antiDeleteOn ? "Disable" : "Enable", (d, w) -> {
-                        stAd.toggleAntiDelete();
-                        updateListAnimated(false);
-                    });
-                    adBuilder.setNegativeButton("Cancel", null);
-                    adBuilder.show();
-                }
+                // === ANTI_DELETE START === (per-chat anti-delete picker from profile, same pattern as ForwardSensitivity)
+                org.telegram.messenger.AntiDeleteStore.showModePickerDialog(ProfileActivity.this, getDialogId(), () -> updateListAnimated(false));
                 // === ANTI_DELETE END ===
+            } else if (position == sendConfirmationRow) {
+                // === HELLEGRAM_FIX: send_confirmation === (per-chat send confirmation picker from profile)
+                org.telegram.messenger.SendSensitivity.showModePickerDialog(ProfileActivity.this, getDialogId());
+                updateListAnimated(false);
+                // === HELLEGRAM_FIX: send_confirmation ===
             } else if (position == affiliateRow) {
                 TLRPC.User user = getMessagesController().getUser(userId);
                 if (userInfo != null && userInfo.starref_program != null) {
@@ -11645,6 +11637,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         forwardSensitivityRow = -1; // === FORWARD_SENSITIVITY === (row index init)
         voiceChangerRow = -1; // === VOICE_CHANGER === (row index init)
         antiDeleteRow = -1; // === ANTI_DELETE === (row index init)
+        sendConfirmationRow = -1; // === HELLEGRAM_FIX: send_confirmation === (row index init)
         settingsTimerRow = -1;
         settingsKeyRow = -1;
         notificationsDividerRow = -1;
@@ -11846,6 +11839,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 forwardSensitivityRow = rowCount++; // === FORWARD_SENSITIVITY === (user profile row)
                 voiceChangerRow = rowCount++; // === VOICE_CHANGER === (user profile row)
                 antiDeleteRow = rowCount++; // === ANTI_DELETE === (user profile row)
+                sendConfirmationRow = rowCount++; // === HELLEGRAM_FIX: send_confirmation === (user profile row)
                 if (userInfo != null) {
                     if (userInfo.birthday != null) {
                         birthdayRow = rowCount++;
@@ -12015,6 +12009,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             forwardSensitivityRow = rowCount++; // === FORWARD_SENSITIVITY === (chat profile row)
             voiceChangerRow = rowCount++; // === VOICE_CHANGER === (chat profile row)
             antiDeleteRow = rowCount++; // === ANTI_DELETE === (chat profile row)
+            sendConfirmationRow = rowCount++; // === HELLEGRAM_FIX: send_confirmation === (chat profile row)
             if (emptyRow < 0 && emptyRow2 < 0) {
                 if (hasMusic || hasBalance || peerColor != null || actionsView == null) {
                     emptyRow2 = rowCount++;
@@ -14595,12 +14590,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         detailCell.setTextAndValue(org.telegram.messenger.partisan.voicechange.VoiceChangerUtils.isVoiceChangeEnabledForDialog(getDialogId()) ? "On" : "Off", "Voice changer", false);
                         // === VOICE_CHANGER END ===
                     } else if (position == antiDeleteRow) {
-                        // === ANTI_DELETE START === (bind anti-delete toggle in profile)
+                        // === ANTI_DELETE START === (bind per-chat anti-delete mode in profile)
                         detailCell.setTextAndValue(
-                                org.telegram.messenger.ScreenTimeTracker.antiDeleteEnabled ? "On" : "Off",
+                                org.telegram.messenger.AntiDeleteStore.getChatModeName(getDialogId()),
                                 "Anti-Delete",
                                 false);
                         // === ANTI_DELETE END ===
+                    } else if (position == sendConfirmationRow) {
+                        // === HELLEGRAM_FIX: send_confirmation === (bind per-chat send confirmation value in profile)
+                        detailCell.setTextAndValue(
+                                org.telegram.messenger.SendSensitivity.getModeName(getDialogId()),
+                                "Send confirmation",
+                                false);
+                        // === HELLEGRAM_FIX: send_confirmation ===
                     }
                     if (containsGift) {
                         Drawable drawable = ContextCompat.getDrawable(detailCell.getContext(), R.drawable.msg_input_gift);
@@ -15325,7 +15327,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (position == infoHeaderRow || position == membersHeaderRow || position == settingsSectionRow2 ||
                     position == numberSectionRow || position == helpHeaderRow || position == debugHeaderRow || position == botPermissionsHeader) {
                 return VIEW_TYPE_HEADER;
-            } else if (position == phoneRow || position == locationRow || position == numberRow || position == birthdayRow || position == chatIdRow || position == forwardSensitivityRow || position == voiceChangerRow || position == antiDeleteRow /* === FORWARD_SENSITIVITY === === VOICE_CHANGER === === ANTI_DELETE === */) {
+            } else if (position == phoneRow || position == locationRow || position == numberRow || position == birthdayRow || position == chatIdRow || position == forwardSensitivityRow || position == voiceChangerRow || position == antiDeleteRow || position == sendConfirmationRow /* === FORWARD_SENSITIVITY === === VOICE_CHANGER === === ANTI_DELETE === === HELLEGRAM_FIX: send_confirmation === */) {
                 return VIEW_TYPE_TEXT_DETAIL;
             } else if (position == usernameRow || position == setUsernameRow) {
                 return VIEW_TYPE_TEXT_DETAIL_MULTILINE;

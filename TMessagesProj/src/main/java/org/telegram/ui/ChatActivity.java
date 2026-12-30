@@ -1812,6 +1812,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int voice_changer = 76; // === VOICE_CHANGER === (chat menu item id)
     private final static int reload_reconnect = 77; // === HELLEGRAM_FIX: reload_action ===
     private final static int send_confirmation = 78; // === HELLEGRAM_FIX: send_confirmation ===
+    private final static int anti_delete_toggle = 79; // === HELLEGRAM_FIX: antidelete_perchat ===
 
     private final static int id_chat_compose_panel = 1000;
 
@@ -4180,6 +4181,10 @@ public class ChatActivity extends BaseFragment implements
                     // === HELLEGRAM_FIX: send_confirmation === (per-chat send confirmation picker)
                     org.telegram.messenger.SendSensitivity.showModePickerDialog(ChatActivity.this, dialog_id);
                     // === HELLEGRAM_FIX: send_confirmation ===
+                } else if (id == anti_delete_toggle) {
+                    // === HELLEGRAM_FIX: antidelete_perchat === (per-chat anti-delete picker)
+                    org.telegram.messenger.AntiDeleteStore.showModePickerDialog(ChatActivity.this, dialog_id, null);
+                    // === HELLEGRAM_FIX: antidelete_perchat ===
                 } else if (id == voice_changer) {
                     // === VOICE_CHANGER START === (per-chat voice changer settings click handler)
                     org.telegram.messenger.partisan.voicechange.VoiceChangerUI.showSettingsDialog(ChatActivity.this, dialog_id);
@@ -4607,6 +4612,10 @@ public class ChatActivity extends BaseFragment implements
             headerItem.lazilyAddSubItem(send_confirmation, R.drawable.msg_forward, "Send Confirmation");
             headerItem.showSubItem(send_confirmation);
             // === HELLEGRAM_FIX: send_confirmation ===
+            // === HELLEGRAM_FIX: antidelete_perchat === (add per-chat anti-delete to chat menu)
+            headerItem.lazilyAddSubItem(anti_delete_toggle, R.drawable.msg_permissions, "Anti-delete");
+            headerItem.showSubItem(anti_delete_toggle);
+            // === HELLEGRAM_FIX: antidelete_perchat ===
             // === VOICE_CHANGER START === (add per-chat voice changer to chat menu)
             headerItem.lazilyAddSubItem(voice_changer, R.drawable.msg_voicechat, "Voice Changer");
             headerItem.showSubItem(voice_changer);
@@ -21974,6 +21983,10 @@ public class ChatActivity extends BaseFragment implements
                 // === HELLEGRAM_FIX: antidelete_thread === (ids repeat across dialogs: only mark our own)
                 long objDialogId = obj.getDialogId();
                 if (objDialogId != dialog_id && objDialogId != mergeDialogId) {
+                    continue;
+                }
+                // === HELLEGRAM_FIX: antidelete_perchat === (only hold when this chat has anti-delete on)
+                if (!AntiDeleteStore.isEnabledForChat(objDialogId)) {
                     continue;
                 }
                 obj.antiDeleteHeld = true;

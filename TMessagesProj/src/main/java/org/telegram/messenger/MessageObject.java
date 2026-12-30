@@ -2081,6 +2081,15 @@ public class MessageObject {
         replyMessageObject = replyToMessage;
         eventId = eid;
         wasUnread = !messageOwner.out && messageOwner.unread;
+        // === HELLEGRAM_FIX: antidelete_render === (restore the held flag on every rebuild from the DB
+        // so the red label survives reopen/scroll/search; a pending id-only hold is claimed here)
+        try {
+            antiDeleteHeld = AntiDeleteStore.isHeld(getDialogId(), getId());
+            if (antiDeleteHeld) {
+                AntiDeleteStore.claimIfPending(getDialogId(), getId());
+            }
+        } catch (Exception ignore) {
+        }
 
         if (message.replyMessage != null) {
             replyMessageObject = new MessageObject(currentAccount, message.replyMessage, null, users, chats, sUsers, sChats, false, checkMediaExists, eid);

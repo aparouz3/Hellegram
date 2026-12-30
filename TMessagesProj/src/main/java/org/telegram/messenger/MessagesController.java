@@ -17079,7 +17079,7 @@ public class MessagesController extends BaseController implements NotificationCe
             } else if (baseUpdate instanceof TL_update.TL_updateDeleteMessages) {
                 TL_update.TL_updateDeleteMessages update = (TL_update.TL_updateDeleteMessages) baseUpdate;
                 // === ANTI_DELETE === (keep other users' deleted messages visible)
-                if (!org.telegram.messenger.AntiDeleteStore.isEnabled()) { // === HELLEGRAM_FIX: antidelete_thread ===
+                if (!org.telegram.messenger.AntiDeleteStore.isEnabledForAny()) { // === HELLEGRAM_FIX: antidelete_paths ===
                     if (deletedMessages == null) {
                         deletedMessages = new LongSparseArray<>();
                     }
@@ -17091,7 +17091,9 @@ public class MessagesController extends BaseController implements NotificationCe
                     arrayList.addAll(update.messages);
                 } else {
                     // === ANTI_DELETE === (held: sender deleted these, notify UI to label them)
-                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.antiDeleteHeldMessages, update.messages);
+                    // === HELLEGRAM_FIX: antidelete_paths === (non-channel delete has no peer: hold by id)
+                    org.telegram.messenger.AntiDeleteStore.markPendingHeld(update.messages);
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.antiDeleteHeldMessages, update.messages, 0L);
                 }
             } else if (baseUpdate instanceof TL_update.TL_updateDeleteQuickReplyMessages) {
                 TL_update.TL_updateDeleteQuickReplyMessages update = (TL_update.TL_updateDeleteQuickReplyMessages) baseUpdate;
@@ -17111,16 +17113,25 @@ public class MessagesController extends BaseController implements NotificationCe
             } else if (baseUpdate instanceof TL_update.TL_updateDeleteScheduledMessages) {
                 TL_update.TL_updateDeleteScheduledMessages update = (TL_update.TL_updateDeleteScheduledMessages) baseUpdate;
 
-                if (scheduledDeletedMessages == null) {
-                    scheduledDeletedMessages = new LongSparseArray<>();
-                }
                 long id = MessageObject.getPeerId(update.peer);
-                ArrayList<Integer> arrayList = scheduledDeletedMessages.get(id);
-                if (arrayList == null) {
-                    arrayList = new ArrayList<>();
-                    scheduledDeletedMessages.put(id, arrayList);
+                // === HELLEGRAM_FIX: antidelete_paths === (scheduled variant: hold instead of deleting)
+                if (org.telegram.messenger.AntiDeleteStore.isEnabledForChat(id) && update.messages != null && !update.messages.isEmpty()) {
+                    for (int i = 0; i < update.messages.size(); i++) {
+                        org.telegram.messenger.AntiDeleteStore.markHeld(id, update.messages.get(i));
+                    }
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.antiDeleteHeldMessages, update.messages, id);
+                } else {
+                    // === ANTI_DELETE === (keep other users' deleted messages visible)
+                    if (scheduledDeletedMessages == null) {
+                        scheduledDeletedMessages = new LongSparseArray<>();
+                    }
+                    ArrayList<Integer> arrayList = scheduledDeletedMessages.get(id);
+                    if (arrayList == null) {
+                        arrayList = new ArrayList<>();
+                        scheduledDeletedMessages.put(id, arrayList);
+                    }
+                    arrayList.addAll(update.messages);
                 }
-                arrayList.addAll(update.messages);
 
                 if (!update.sent_messages.isEmpty()) {
                     if (scheduledDeletedMessagesSent == null) {
@@ -17615,7 +17626,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     FileLog.d(baseUpdate + " channelId = " + update.channel_id);
                 }
                 // === ANTI_DELETE === (keep other users' deleted messages visible)
-                if (!org.telegram.messenger.AntiDeleteStore.isEnabled()) { // === HELLEGRAM_FIX: antidelete_thread ===
+                if (!org.telegram.messenger.AntiDeleteStore.isEnabledForChat(-update.channel_id)) { // === HELLEGRAM_FIX: antidelete_paths ===
                     if (deletedMessages == null) {
                         deletedMessages = new LongSparseArray<>();
                     }
@@ -17628,7 +17639,15 @@ public class MessagesController extends BaseController implements NotificationCe
                     arrayList.addAll(update.messages);
                 } else {
                     // === ANTI_DELETE === (held: sender deleted these, notify UI to label them)
-                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.antiDeleteHeldMessages, update.messages);
+                    // === HELLEGRAM_FIX: antidelete_paths === (persist per dialog right away so the
+                    // label survives chat reopen / app restart even when the chat is not open now)
+                    long heldDialogId = -update.channel_id;
+                    if (update.messages != null) {
+                        for (int i = 0; i < update.messages.size(); i++) {
+                            org.telegram.messenger.AntiDeleteStore.markHeld(heldDialogId, update.messages.get(i));
+                        }
+                    }
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.antiDeleteHeldMessages, update.messages, heldDialogId);
                 }
             } else if (baseUpdate instanceof TL_update.TL_updateChannel) {
                 if (BuildVars.LOGS_ENABLED) {

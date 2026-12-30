@@ -28,7 +28,7 @@ public class SendSensitivity {
 
     private static final String PREFS = "send_sensitivity";
 
-    private static int getMode(long dialogId) {
+    public static int getMode(long dialogId) {
         return ApplicationLoader.applicationContext
                 .getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
                 .getInt("ss_" + dialogId, MODE_OFF);
@@ -38,6 +38,10 @@ public class SendSensitivity {
         ApplicationLoader.applicationContext
                 .getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
                 .edit().putInt("ss_" + dialogId, mode).apply();
+    }
+
+    public static String getModeName(long dialogId) {
+        return getModeName(getMode(dialogId));
     }
 
     public static String getModeName(int mode) {
@@ -59,15 +63,9 @@ public class SendSensitivity {
         if (fragment == null || proceed == null) {
             return false;
         }
-        // Never prompt in Saved Messages unless a global default overrides per-chat off.
-        long myId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
-        if (dialogId == myId && HellegramSettings.sendConfirmationDefault() == HellegramSettings.SEND_CONFIRM_OFF) {
-            return false;
-        }
+        // === HELLEGRAM_FIX: send_confirmation === (strictly per chat: default OFF for every chat;
+        // the old global "send confirmation default" fallback is gone)
         int mode = getMode(dialogId);
-        if (mode == MODE_OFF && HellegramSettings.sendConfirmationDefault() != HellegramSettings.SEND_CONFIRM_OFF) {
-            mode = HellegramSettings.sendConfirmationDefault();
-        }
         if (mode == MODE_OFF) {
             return false;
         }
