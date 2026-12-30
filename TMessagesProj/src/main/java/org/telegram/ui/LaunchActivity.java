@@ -284,7 +284,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     private boolean finished;
     // === HELLEGRAM_FIX: crash_capture ===
-    private boolean crashReportChecked;
     private String videoPath;
     private String voicePath;
     private CharSequence sendingText;
@@ -7328,8 +7327,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             whenResumed.run();
             whenResumed = null;
         }
-        // === HELLEGRAM_FIX: crash_capture ===
-        checkCrashReport();
 
         if (MessagesController.getInstance(currentAccount).hasSetupEmailSuggestion()) {
             // Re-check if the user updated their email from another client
@@ -8239,32 +8236,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (staticInstanceForAlerts != null) {
             staticInstanceForAlerts.checkFreeDiscSpace(force);
         }
-    }
-
-    // === HELLEGRAM_FIX: crash_capture ===
-    private void checkCrashReport() {
-        if (crashReportChecked) {
-            return;
-        }
-        crashReportChecked = true;
-        if (!HellegramSettings.showCrashReportOnNextStart()) {
-            return;
-        }
-        final String report = CrashCapture.consumeReport();
-        if (report == null) {
-            return;
-        }
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                AlertDialog.Builder builder = new AlertDialog.Builder(LaunchActivity.this);
-                builder.setTitle("ReportCrash");
-                builder.setMessage(report);
-                builder.setPositiveButton("OK", null);
-                builder.setNegativeButton("DontShow", null);
-                builder.show();
-            }
-        });
     }
 
     private void showLanguageAlertInternal(LocaleController.LocaleInfo systemInfo, LocaleController.LocaleInfo englishInfo, String systemLang) {

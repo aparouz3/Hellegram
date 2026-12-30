@@ -866,41 +866,44 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         final String[] titles = {
                 "Ignore content restrictions",
                 "Auto-reconnect watchdog",
-                "Show crash report on next start",
+                "Record crash reports",
                 "Swipe between tabs",
-                "Send confirmation default"
+                "Crash reports"
         };
         final boolean[] bools = {
                 HellegramSettings.ignoreContentRestrictions(),
                 HellegramSettings.autoReconnectWatchdog(),
-                HellegramSettings.showCrashReportOnNextStart(),
-                false, false
+                HellegramSettings.crashReportsEnabled(),
+                false
         };
-        final int[] ints = {0, 0, 0, HellegramSettings.swipeBetweenTabs(), HellegramSettings.sendConfirmationDefault()};
+        final int[] ints = {0, 0, 0, HellegramSettings.swipeBetweenTabs()};
         final String[] items = new String[titles.length];
         final Runnable refresh = () -> {
             bools[0] = HellegramSettings.ignoreContentRestrictions();
             bools[1] = HellegramSettings.autoReconnectWatchdog();
-            bools[2] = HellegramSettings.showCrashReportOnNextStart();
+            bools[2] = HellegramSettings.crashReportsEnabled();
             ints[3] = HellegramSettings.swipeBetweenTabs();
-            ints[4] = HellegramSettings.sendConfirmationDefault();
             items[0] = titles[0] + ": " + (bools[0] ? "On" : "Off");
             items[1] = titles[1] + ": " + (bools[1] ? "On" : "Off");
             items[2] = titles[2] + ": " + (bools[2] ? "On" : "Off");
             items[3] = titles[3] + ": " + (ints[3] == HellegramSettings.SWIPE_OFF ? "Off" : ints[3] == HellegramSettings.SWIPE_EDGES ? "Edges" : "Always");
-            items[4] = titles[4] + ": " + (ints[4] == HellegramSettings.SEND_CONFIRM_OFF ? "Off" : ints[4] == HellegramSettings.SEND_CONFIRM_MEDIA ? "Media only" : "Everything");
+            int count = org.telegram.messenger.CrashCapture.listDays(getContext()).size();
+            items[4] = count > 0 ? titles[4] + " (" + count + ")" : titles[4];
         };
         refresh.run();
         final AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
         builder.setTitle("Hellegram settings");
         builder.setItems(items, (dialogInterface, which) -> {
             dialogInterface.dismiss();
+            if (which == 4) {
+                presentFragment(new org.telegram.ui.CrashReportsActivity());
+                return;
+            }
             switch (which) {
                 case 0: HellegramSettings.setIgnoreContentRestrictions(!bools[0]); break;
                 case 1: HellegramSettings.setAutoReconnectWatchdog(!bools[1]); break;
-                case 2: HellegramSettings.setShowCrashReportOnNextStart(!bools[2]); break;
+                case 2: HellegramSettings.setCrashReportsEnabled(!bools[2]); break;
                 case 3: ints[3] = (ints[3] + 1) % 3; HellegramSettings.setSwipeBetweenTabs(ints[3]); break;
-                case 4: ints[4] = (ints[4] + 1) % 3; HellegramSettings.setSendConfirmationDefault(ints[4]); break;
             }
             showHellegramSettingsDialog();
         });

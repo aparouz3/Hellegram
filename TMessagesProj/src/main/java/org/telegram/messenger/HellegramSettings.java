@@ -52,7 +52,16 @@ public class HellegramSettings {
         }
     }
 
-    // --- Crash report on next start (default ON) ---
+    // --- Record crash reports (default ON) === HELLEGRAM_FIX: crash_reports ===
+    public static boolean crashReportsEnabled() {
+        return getBool("record_crash_reports", true);
+    }
+
+    public static void setCrashReportsEnabled(boolean value) {
+        putBool("record_crash_reports", value);
+    }
+
+    // --- legacy: Crash report on next start (default ON) ---
     public static boolean showCrashReportOnNextStart() {
         return getBool("show_crash_report", true);
     }

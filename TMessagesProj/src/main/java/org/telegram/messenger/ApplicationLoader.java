@@ -319,6 +319,7 @@ public class ApplicationLoader extends Application {
         AntiDeleteStore.init(); // === ANTI_DELETE === (warm the persistent held-messages store early)
         // === HELLEGRAM_FIX: crash_capture ===
         CrashCapture.install();
+        CrashCapture.onAppStart(this); // === HELLEGRAM_FIX: crash_reports ===
 
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d(helloWorld);
@@ -373,6 +374,8 @@ public class ApplicationLoader extends Application {
                 final boolean wasInBackground = isBackground();
                 super.onActivityStopped(activity);
                 if (!wasInBackground && isBackground()) {
+                    // === HELLEGRAM_FIX: antidelete_persist === (flush pending holds with commit() on background)
+                    AntiDeleteStore.flush();
                     SimBindController.onAppBackground();
                 }
             }
