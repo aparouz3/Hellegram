@@ -23,6 +23,8 @@ import android.widget.TextView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.telegram.tlgen.TLGen_Chat;
+import org.telegram.tlgen.TLGen_User;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
 import org.telegram.messenger.ScreenTimeDateLogic;

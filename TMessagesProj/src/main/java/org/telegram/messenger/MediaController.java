@@ -5243,25 +5243,15 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
     // === VOICE_CHANGER START === (live toggle while recording)
     public boolean isVoiceChangingActive() {
-        return voiceChanger != null;
+        if (audioRecorderV2Active && audioRecorderV2Controller != null) {
+            return audioRecorderV2Controller.isVoiceChangingActive();
+        }
+        return false;
     }
 
     public void setVoiceChangingEnabled(boolean enabled) {
-        if (enabled && voiceChanger == null) {
-            if (audioRecorder != null) {
-                voiceChanger = org.telegram.messenger.partisan.voicechange.VoiceChangerUtils.createVoiceChangerIfNeeded(
-                        recordingCurrentAccount,
-                        recordDialogId,
-                        org.telegram.messenger.partisan.voicechange.VoiceChangeType.VOICE_MESSAGE,
-                        audioRecorder.getSampleRate()
-                );
-                // === HELLEGRAM_FIX: voice_changer_stop_timeout ===
-                voiceChangerStopCompleted = false;
-            }
-        } else if (!enabled && voiceChanger != null) {
-            org.telegram.messenger.partisan.voicechange.VoiceChanger oldChanger = voiceChanger;
-            voiceChanger = null;
-            oldChanger.forceStop();
+        if (audioRecorderV2Active && audioRecorderV2Controller != null) {
+            audioRecorderV2Controller.setVoiceChangingEnabled(enabled);
         }
     }
     // === VOICE_CHANGER END ===

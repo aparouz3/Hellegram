@@ -41,6 +41,16 @@ final class AudioRecorderV2Controller {
         void onError(@NonNull Exception error);
     }
 
+    // === VOICE_CHANGER START === (live voice changer toggle for the active recording)
+    boolean isVoiceChangingActive() {
+        return session.isVoiceChangingActive();
+    }
+
+    void setVoiceChangingEnabled(boolean enabled) {
+        session.setVoiceChangingEnabled(enabled);
+    }
+    // === VOICE_CHANGER END ===
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Listener listener;
     private final AudioRecordingSession session;

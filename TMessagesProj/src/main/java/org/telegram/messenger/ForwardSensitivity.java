@@ -16,6 +16,11 @@ package org.telegram.messenger;
 import android.app.Activity;
 import android.content.Context;
 
+import org.telegram.tlgen.TLGen_messages_Chats_chats;
+import org.telegram.tlgen.TLMethod_messages_getCommonChats;
+import org.telegram.tlgen.TLGen_InputUser;
+import org.telegram.tlgen.TLGen_ChatFull;
+import org.telegram.tlgen.TLGen_User;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;

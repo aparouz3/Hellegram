@@ -85,7 +85,7 @@ final class AudioCapture {
     private AudioRecorderNative encoder;
     private AudioNoiseSuppressor noiseSuppressor;
     // === VOICE_CHANGER START === (voice changer on recorded voice message audio)
-    private VoiceChanger voiceChanger;
+    private volatile VoiceChanger voiceChanger;
     private final ArrayDeque<byte[]> changedVoiceQueue = new ArrayDeque<>();
     // === VOICE_CHANGER END ===
     private Exception encoderFailure;
@@ -371,6 +371,31 @@ final class AudioCapture {
         // === VOICE_CHANGER END ===
         if (encoder == null || encoder.writeFrame(frameBuffer, byteCount) == 0) {
             throw new IllegalStateException("Native Opus encoding failed");
+        }
+    }
+
+    // === VOICE_CHANGER START === (live toggle while recording)
+    boolean isVoiceChangingActive() {
+        return voiceChanger != null;
+    }
+
+    void setVoiceChangerEnabled(boolean enabled) {
+        try {
+            if (enabled && voiceChanger == null && voiceChangerAccount >= 0) {
+                voiceChanger = VoiceChangerUtils.createVoiceChangerIfNeeded(
+                        voiceChangerAccount,
+                        voiceChangerDialogId,
+                        VoiceChangeType.VOICE_MESSAGE,
+                        SAMPLE_RATE
+                );
+                diagnostics.log("voice changer toggled on");
+            } else if (!enabled && voiceChanger != null) {
+                VoiceChanger oldChanger = voiceChanger;
+                voiceChanger = null;
+                oldChanger.forceStop();
+            }
+        } catch (Throwable error) {
+            diagnostics.error("voice changer toggle failed", error);
         }
     }
 

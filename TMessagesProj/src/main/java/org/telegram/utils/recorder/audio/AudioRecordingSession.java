@@ -767,6 +767,18 @@ public final class AudioRecordingSession {
         return samplesToMs(retainedSamples + activeSegmentSamples);
     }
 
+    // === VOICE_CHANGER START === (live voice changer toggle for the active capture)
+    public boolean isVoiceChangingActive() {
+        return capture != null && capture.isVoiceChangingActive();
+    }
+
+    public void setVoiceChangingEnabled(boolean enabled) {
+        if (capture != null) {
+            capture.setVoiceChangerEnabled(enabled);
+        }
+    }
+    // === VOICE_CHANGER END ===
+
     private void startCapture(@Nullable File prefixFile, long prefixStartMs, long prefixEndMs) {
         final long token = ++captureToken;
         final OutputGeneration generation = outputGeneration;
