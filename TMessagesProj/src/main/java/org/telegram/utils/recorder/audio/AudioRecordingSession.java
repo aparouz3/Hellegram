@@ -172,6 +172,10 @@ public final class AudioRecordingSession {
         private long maximumDurationMs;
         private NoiseSuppression noiseSuppression = NoiseSuppression.DISABLED;
         private boolean previewPlaybackEnabled = true;
+        // === VOICE_CHANGER START === (account + dialog for per-chat voice changer)
+        private int voiceChangerAccount = -1;
+        private long voiceChangerDialogId;
+        // === VOICE_CHANGER END ===
         private Listener listener;
         private OutputListener outputListener;
         private Logger logger = NO_OP_LOGGER;
@@ -216,6 +220,14 @@ public final class AudioRecordingSession {
             previewPlaybackEnabled = enabled;
             return this;
         }
+
+        // === VOICE_CHANGER START === (per-chat voice changer for the recorded voice message)
+        public @NonNull Builder setVoiceChanger(int accountNum, long dialogId) {
+            voiceChangerAccount = accountNum;
+            voiceChangerDialogId = dialogId;
+            return this;
+        }
+        // === VOICE_CHANGER END ===
 
         /** Sets the required listener receiving main-thread session events. */
         public @NonNull Builder setListener(@NonNull Listener value) {
@@ -416,6 +428,10 @@ public final class AudioRecordingSession {
     private final long minimumDurationMs;
     private final long maximumDurationMs;
     private final NoiseSuppression noiseSuppression;
+    // === VOICE_CHANGER START ===
+    private final int voiceChangerAccount;
+    private final long voiceChangerDialogId;
+    // === VOICE_CHANGER END ===
     private final boolean previewPlaybackEnabled;
     private final Listener listener;
     private final OutputListener outputListener;
@@ -481,6 +497,10 @@ public final class AudioRecordingSession {
         minimumDurationMs = builder.minimumDurationMs;
         maximumDurationMs = builder.maximumDurationMs;
         noiseSuppression = builder.noiseSuppression;
+        // === VOICE_CHANGER START ===
+        voiceChangerAccount = builder.voiceChangerAccount;
+        voiceChangerDialogId = builder.voiceChangerDialogId;
+        // === VOICE_CHANGER END ===
         previewPlaybackEnabled = builder.previewPlaybackEnabled;
         listener = builder.listener;
         outputListener = builder.outputListener;
@@ -505,6 +525,35 @@ public final class AudioRecordingSession {
         createOutputGeneration();
         setState(State.STARTING);
         startCapture(null, 0L, -1L);
+        return true;
+    }
+
+    /**
+     * Enters preview with an Ogg/Opus file recorded earlier, so it can be trimmed, resumed or
+     * finished like a paused recording. The session takes ownership of the file: cancelling
+     * deletes it, and so do a resume or a trimmed finish once the session ends; detaching or an
+     * untrimmed finish keeps it as the result.
+     */
+    @MainThread
+    public boolean restorePreview(@NonNull File file, long durationMs) {
+        requireMainThread();
+        if (state != State.IDLE || durationMs <= 0L || !file.isFile()) return false;
+        if (!ensureOutputDirectory()) return false;
+        diagnostics.log("restore requested: file=" + file.getName() + ", durationMs=" + durationMs);
+        synchronized (temporaryFiles) {
+            temporaryFiles.add(file);
+        }
+        OutputGeneration generation = new OutputGeneration(nextOutputId++, file);
+        generation.announcedBytes = file.length();
+        synchronized (outputLock) {
+            outputGeneration = generation;
+            outputExecutor.execute(() -> outputListener.onOutputStarted(generation.id, file));
+        }
+        retainedSamples = msToSamples(durationMs);
+        trimStartMs = 0L;
+        trimEndMs = samplesToMs(retainedSamples);
+        setState(State.PAUSING);
+        preparePreview();
         return true;
     }
 
@@ -718,6 +767,18 @@ public final class AudioRecordingSession {
         return samplesToMs(retainedSamples + activeSegmentSamples);
     }
 
+    // === VOICE_CHANGER START === (live voice changer toggle for the active capture)
+    public boolean isVoiceChangingActive() {
+        return capture != null && capture.isVoiceChangingActive();
+    }
+
+    public void setVoiceChangingEnabled(boolean enabled) {
+        if (capture != null) {
+            capture.setVoiceChangerEnabled(enabled);
+        }
+    }
+    // === VOICE_CHANGER END ===
+
     private void startCapture(@Nullable File prefixFile, long prefixStartMs, long prefixEndMs) {
         final long token = ++captureToken;
         final OutputGeneration generation = outputGeneration;
@@ -731,6 +792,8 @@ public final class AudioRecordingSession {
                 prefixStartMs,
                 prefixEndMs,
                 noiseSuppression,
+                voiceChangerAccount,
+                voiceChangerDialogId,
                 diagnostics,
                 new AudioCapture.Callback() {
                     @Override

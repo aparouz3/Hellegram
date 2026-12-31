@@ -33,6 +33,8 @@ import android.widget.TextView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.telegram.tlgen.TLGen_Chat;
+import org.telegram.tlgen.TLGen_User;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
@@ -356,7 +358,7 @@ public class ScreenTimeActivity extends BaseFragment {
         }
     }
 
-    private TLRPC.User getUser(long dialogId) {
+    private TLGen_User getUser(long dialogId) {
         try {
             return getMessagesController().getUser(dialogId);
         } catch (Exception e) {
@@ -364,7 +366,7 @@ public class ScreenTimeActivity extends BaseFragment {
         }
     }
 
-    private TLRPC.Chat getChat(long dialogId) {
+    private TLGen_Chat getChat(long dialogId) {
         try {
             return getMessagesController().getChat(-dialogId);
         } catch (Exception e) {
@@ -376,11 +378,11 @@ public class ScreenTimeActivity extends BaseFragment {
         if (dialogId == OTHER_DIALOG_ID) {
             return "Other";
         }
-        TLRPC.User user = getUser(dialogId);
+        TLGen_User user = getUser(dialogId);
         if (user != null) {
             return UserObject.getUserName(user);
         }
-        TLRPC.Chat chat = getChat(dialogId);
+        TLGen_Chat chat = getChat(dialogId);
         if (chat != null) {
             return chat.title;
         }

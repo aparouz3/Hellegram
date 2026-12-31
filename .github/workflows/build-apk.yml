@@ -103,8 +103,8 @@ jobs:
     - name: Build Debug APK
       run: ./gradlew :TMessagesProj_App:assembleAfatDebug --no-daemon --stacktrace --max-workers=4
       env:
-        APP_VERSION_CODE: 7039
-        APP_VERSION_NAME: 13.4.6-b3
+        APP_VERSION_CODE: 7040
+        APP_VERSION_NAME: 13.5.0-b3
         APP_PACKAGE: org.telegram.messenger
         IS_PRIVATE: false
         RELEASE_KEY_PASSWORD: android
@@ -124,7 +124,7 @@ jobs:
       if: github.ref != 'refs/heads/restore-1725930' && github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main'
       env:
         GH_TOKEN: ${{ github.token }}
-        APP_VERSION_NAME: 13.4.6-b3
+        APP_VERSION_NAME: 13.5.0-b3
       run: |
         SHORT="${GITHUB_SHA::7}"
         TAG="build-${APP_VERSION_NAME}-${SHORT}"
