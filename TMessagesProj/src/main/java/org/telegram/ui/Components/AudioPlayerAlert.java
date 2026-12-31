@@ -72,6 +72,7 @@ import com.google.android.gms.cast.framework.CastContext;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.HellegramSettings;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.DialogObject;
@@ -309,6 +310,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.moreMusicDidLoad);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.musicIdsLoaded);
         NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.messagePlayingSpeedChanged);
+        // === HELLEGRAM_FIX: play_next_queue ===
+        // Register so the 'Play next' bar/dialog refreshes when MediaController posts
+        // playNextQueueChanged (prompt said it was handled but never registered).
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.playNextQueueChanged);
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.playNextQueueChanged);
 
         containerView = new FrameLayout(context) {
 
@@ -2115,6 +2121,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.moreMusicDidLoad);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.musicIdsLoaded);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.messagePlayingSpeedChanged);
+        // === HELLEGRAM_FIX: play_next_queue ===
+        NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.playNextQueueChanged);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.playNextQueueChanged);
         DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
         if (instance == this) {
             instance = null;
@@ -2465,7 +2474,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             final boolean noforwards = (
                 dialogId < 0 && MessagesController.getInstance(currentAccount).isPeerNoForwards(dialogId) ||
                 MessagesController.getInstance(currentAccount).isPeerNoForwards(messageObject.getDialogId()) ||
-                messageObject.messageOwner.noforwards
+                messageObject.messageOwner.noforwards && !HellegramSettings.ignoreContentRestrictions()
             );
             if (noforwards != this.noforwards) {
                 this.noforwards = noforwards;

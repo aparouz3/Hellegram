@@ -43,6 +43,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.PushListenerController;
+import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.StatsController;
 import org.telegram.messenger.UserConfig;
@@ -132,6 +133,13 @@ public class ConnectionsManager extends BaseController {
     private int connectionState;
     private AtomicInteger lastRequestToken = new AtomicInteger(1);
     private int appResumeCount;
+    // === HELLEGRAM_FIX: reload_watchdog ===
+    private long reloadWatchdogStartTime; // 0 = not timing (elapsedRealtime)
+    private long lastReloadWatchdogTime;  // 0 = never fired (elapsedRealtime)
+    private int reloadWatchdogState;      // state the current timer belongs to
+    // === HELLEGRAM_FIX: reload_action ===
+    private static long lastManualReloadTime; // elapsedRealtime, 0 = none
+    private static long lastProxyChangeTime;  // elapsedRealtime, 0 = none
 
     private static AsyncTask currentTask;
 
@@ -872,6 +880,42 @@ public class ConnectionsManager extends BaseController {
         AndroidUtilities.runOnUIThread(() -> {
             getInstance(currentAccount).connectionState = state;
             FeedReports.connectionChanged(currentAccount, state); // reads in flight at a drop (O7)
+            // === HELLEGRAM_FIX: reload_watchdog ===
+            ConnectionsManager cm = getInstance(currentAccount);
+            boolean connecting = state == ConnectionStateConnecting || state == ConnectionStateWaitingForNetwork
+                    || state == ConnectionStateConnectingToProxy;
+            long now = SystemClock.elapsedRealtime();
+            if (connecting && ApplicationLoader.isNetworkOnline() && cm.appResumeCount > 0
+                    && org.telegram.messenger.HellegramSettings.autoReconnectWatchdog()) {
+                if (cm.reloadWatchdogStartTime == 0 || cm.reloadWatchdogState != state) {
+                    cm.reloadWatchdogStartTime = now;
+                    cm.reloadWatchdogState = state;
+                } else {
+                    // connecting through a proxy is slow by nature: needs ~45 s before a kick;
+                    // a manual Reload, a proxy change or a rotation fail-over keeps it quiet 60 s
+                    long threshold = state == ConnectionStateConnectingToProxy ? 45000 : 25000;
+                    boolean reloadQuiet = lastManualReloadTime == 0 || now - lastManualReloadTime > 60000;
+                    boolean proxyQuiet = lastProxyChangeTime == 0 || now - lastProxyChangeTime > 60000;
+                    if (now - cm.reloadWatchdogStartTime > threshold
+                            && now - cm.lastReloadWatchdogTime > 60000
+                            && reloadQuiet && proxyQuiet) {
+                        cm.lastReloadWatchdogTime = now;
+                        cm.reloadWatchdogStartTime = 0;
+                        cm.reloadWatchdogState = 0;
+                        // minimal soft reconnect - never re-apply proxy settings here
+                        cm.setAppPaused(false, false);
+                        cm.resumeNetworkMaybe();
+                        cm.checkConnection();
+                        MessagesController.getInstance(currentAccount).getDifference();
+                    }
+                }
+            } else if (cm.reloadWatchdogStartTime != 0 || cm.reloadWatchdogState != 0) {
+                cm.reloadWatchdogStartTime = 0;
+                cm.reloadWatchdogState = 0;
+                if (state == ConnectionStateConnected) {
+                    SendMessagesHelper.getInstance(currentAccount).checkUnsentMessages();
+                }
+            }
             AccountInstance.getInstance(currentAccount).getNotificationCenter().postNotificationName(NotificationCenter.didUpdateConnectionState);
         });
     }
@@ -991,7 +1035,18 @@ public class ConnectionsManager extends BaseController {
         KeepAliveJob.startJob();
     }
 
+    // === HELLEGRAM_FIX: reload_action ===
+    public static void noteManualReload() {
+        lastManualReloadTime = SystemClock.elapsedRealtime();
+    }
+
+    public static void noteProxyChange() {
+        lastProxyChangeTime = SystemClock.elapsedRealtime();
+    }
+
     public static void setProxySettings(boolean enabled, ProxySettings settings) {
+        // === HELLEGRAM_FIX: reload_action ===
+        noteProxyChange();
         String address = "";
         int port = 0;
         String username = "";

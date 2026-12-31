@@ -71,6 +71,7 @@ import org.telegram.messenger.ChatThemeController;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.HellegramSettings;
 import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.LocaleController;
@@ -838,6 +839,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(SettingCell.Factory.of(100, IconBackgroundColors.CYAN.top, IconBackgroundColors.CYAN.bottom, R.drawable.settings_power, "Screen Time", "See how much time you spend in each chat"));
         items.add(UItem.asShadow(null));
         // === SCREEN_TIME_FEATURE END ===
+        // === HELLEGRAM_FIX: hellegram_settings ===
+        items.add(SettingCell.Factory.of(101, 0xFF55CA47, 0xFF27B434, 0, "Hellegram", "Hellegram-only toggles"));
+        items.add(UItem.asShadow(null));
+        // === HELLEGRAM_FIX: hellegram_settings ===
 
         items.add(UItem.asHeader(getString(R.string.SettingsHelp)));
         items.add(SettingCell.Factory.of(17, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.settings_ask, getString(R.string.AskAQuestion)));
@@ -855,6 +860,58 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         items.add(UItem.asCustomShadow(versionView));
     }
+
+    // === HELLEGRAM_FIX: hellegram_settings ===
+    private void showHellegramSettingsDialog() {
+        final String[] titles = {
+                "Ignore content restrictions",
+                "Auto-reconnect watchdog",
+                "Record crash reports",
+                "Swipe between tabs",
+                "Crash reports"
+        };
+        final boolean[] bools = {
+                HellegramSettings.ignoreContentRestrictions(),
+                HellegramSettings.autoReconnectWatchdog(),
+                HellegramSettings.crashReportsEnabled(),
+                false
+        };
+        final int[] ints = {0, 0, 0, HellegramSettings.swipeBetweenTabs()};
+        final String[] items = new String[titles.length];
+        final Runnable refresh = () -> {
+            bools[0] = HellegramSettings.ignoreContentRestrictions();
+            bools[1] = HellegramSettings.autoReconnectWatchdog();
+            bools[2] = HellegramSettings.crashReportsEnabled();
+            ints[3] = HellegramSettings.swipeBetweenTabs();
+            items[0] = titles[0] + ": " + (bools[0] ? "On" : "Off");
+            items[1] = titles[1] + ": " + (bools[1] ? "On" : "Off");
+            items[2] = titles[2] + ": " + (bools[2] ? "On" : "Off");
+            items[3] = titles[3] + ": " + (ints[3] == HellegramSettings.SWIPE_OFF ? "Off" : ints[3] == HellegramSettings.SWIPE_EDGES ? "Edges" : "Always");
+            int count = org.telegram.messenger.CrashCapture.listDays(getContext()).size();
+            items[4] = count > 0 ? titles[4] + " (" + count + ")" : titles[4];
+        };
+        refresh.run();
+        final AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
+        builder.setTitle("Hellegram settings");
+        builder.setItems(items, (dialogInterface, which) -> {
+            dialogInterface.dismiss();
+            if (which == 4) {
+                presentFragment(new org.telegram.ui.CrashReportsActivity());
+                return;
+            }
+            switch (which) {
+                case 0: HellegramSettings.setIgnoreContentRestrictions(!bools[0]); break;
+                case 1: HellegramSettings.setAutoReconnectWatchdog(!bools[1]); break;
+                case 2: HellegramSettings.setCrashReportsEnabled(!bools[2]); break;
+                case 3: ints[3] = (ints[3] + 1) % 3; HellegramSettings.setSwipeBetweenTabs(ints[3]); break;
+            }
+            showHellegramSettingsDialog();
+        });
+        builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+        builder.setNegativeButton(LocaleController.getString(R.string.Close), null);
+        builder.show();
+    }
+    // === HELLEGRAM_FIX: hellegram_settings ===
 
     private void presentSettingFragment(BaseFragment fragment) {
         if (AndroidUtilities.isTablet() && LaunchActivity.instance != null && LaunchActivity.instance.getRightActionBarLayout() != null) {
@@ -932,6 +989,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 presentSettingFragment(new ScreenTimeActivity());
                 break;
             // === SCREEN_TIME_FEATURE END ===
+            // === HELLEGRAM_FIX: hellegram_settings ===
+            case 101:
+                showHellegramSettingsDialog();
+                break;
+            // === HELLEGRAM_FIX: hellegram_settings ===
             case 7:
                 presentSettingFragment(new FiltersSetupActivity());
                 break;

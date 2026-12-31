@@ -13542,7 +13542,30 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
-    @Override
+    // === HELLEGRAM_FIX: reload_action ===
+    private void reloadConnections() {
+        if (!HellegramReload.tryBegin()) {
+            return;
+        }
+        // Manual soft-reconnect: only the minimum calls that also work with a proxy.
+        // NEVER re-apply proxy settings here - that restarts the native proxy connection.
+        boolean anyActivated = false;
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (!UserConfig.getInstance(a).isClientActivated()) {
+                continue;
+            }
+            anyActivated = true;
+            ConnectionsManager.getInstance(a).setAppPaused(false, false);
+            ConnectionsManager.getInstance(a).resumeNetworkMaybe();
+            ConnectionsManager.getInstance(a).checkConnection();
+            MessagesController.getInstance(a).getDifference();
+        }
+        if (!anyActivated) {
+            return;
+        }
+        HellegramReload.showReconnecting(this);
+    }
+
     public boolean canParentTabsSlide(MotionEvent ev, boolean forward) {
         if (searchIsShowed || rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment()) {
             return false;
@@ -13679,6 +13702,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             args.putLong("user_id", UserConfig.getInstance(currentAccount).getClientUserId());
             presentFragment(new ChatActivity(args));
         });
+        // === HELLEGRAM_FIX: reload_action ===
+        io.add(R.drawable.msg_photo_rotate, "Reload", () -> reloadConnections());
         if (ApplicationLoader.applicationLoaderInstance != null) {
             ApplicationLoader.applicationLoaderInstance.addItemOptions(io);
         }
