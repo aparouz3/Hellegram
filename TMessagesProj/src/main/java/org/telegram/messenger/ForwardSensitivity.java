@@ -195,7 +195,7 @@ public class ForwardSensitivity {
     /** Checks cached chat participants (basic groups + megagroups) for the user. */
     private static boolean isUserInChatCached(int currentAccount, long userId, long chatId) {
         try {
-            TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(chatId);
+            TLGen_ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(chatId);
             if (chatFull != null && chatFull.participants != null && chatFull.participants.participants != null) {
                 for (int i = 0; i < chatFull.participants.participants.size(); i++) {
                     TLRPC.ChatParticipant participant = chatFull.participants.participants.get(i);
@@ -213,24 +213,24 @@ public class ForwardSensitivity {
     /** Asks the server for the chats shared between me and the user; if the destination chat is among them, the user is in it. */
     private static void checkCommonChats(int currentAccount, long userId, long chatId, long peer, int count, Utilities.Callback<Boolean> onResult) {
         try {
-            TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(userId);
+            TLGen_User user = MessagesController.getInstance(currentAccount).getUser(userId);
             if (user == null) {
                 onResult.run(false);
                 return;
             }
-            TLRPC.InputUser inputUser = MessagesController.getInstance(currentAccount).getInputUser(user);
+            TLGen_InputUser inputUser = MessagesController.getInstance(currentAccount).getInputUser(user);
             if (inputUser == null) {
                 onResult.run(false);
                 return;
             }
-            TLRPC.TL_messages_getCommonChats req = new TLRPC.TL_messages_getCommonChats();
+            TLMethod_messages_getCommonChats req = new TLMethod_messages_getCommonChats();
             req.user_id = inputUser;
             req.max_id = 0;
             req.limit = 100;
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                 boolean inChat = false;
-                if (response instanceof TLRPC.TL_messages_chats) {
-                    TLRPC.TL_messages_chats chats = (TLRPC.TL_messages_chats) response;
+                if (response instanceof TLGen_messages_Chats_chats) {
+                    TLGen_messages_Chats_chats chats = (TLGen_messages_Chats_chats) response;
                     for (int i = 0; i < chats.chats.size(); i++) {
                         if (chats.chats.get(i) != null && chats.chats.get(i).id == chatId) {
                             inChat = true;

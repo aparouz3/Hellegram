@@ -11,9 +11,14 @@ import android.os.SystemClock;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import org.telegram.messenger.partisan.voicechange.VoiceChangeType;
+import org.telegram.messenger.partisan.voicechange.VoiceChanger;
+import org.telegram.messenger.partisan.voicechange.VoiceChangerUtils;
+
 import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayDeque;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -53,6 +58,10 @@ final class AudioCapture {
     private final long prefixStartMs;
     private final long prefixEndMs;
     private final AudioRecordingSession.NoiseSuppression noiseSuppression;
+    // === VOICE_CHANGER START === (voice changer settings for recorded voice messages)
+    private final int voiceChangerAccount;
+    private final long voiceChangerDialogId;
+    // === VOICE_CHANGER END ===
     private final AudioRecorderDiagnostics diagnostics;
     private final Callback callback;
     private final HandlerThread captureThread;
@@ -75,6 +84,10 @@ final class AudioCapture {
             .order(ByteOrder.nativeOrder());
     private AudioRecorderNative encoder;
     private AudioNoiseSuppressor noiseSuppressor;
+    // === VOICE_CHANGER START === (voice changer on recorded voice message audio)
+    private VoiceChanger voiceChanger;
+    private final ArrayDeque<byte[]> changedVoiceQueue = new ArrayDeque<>();
+    // === VOICE_CHANGER END ===
     private Exception encoderFailure;
     private boolean encodingFinished;
     private long lastFlushMs;
@@ -94,6 +107,8 @@ final class AudioCapture {
             long prefixStartMs,
             long prefixEndMs,
             @NonNull AudioRecordingSession.NoiseSuppression noiseSuppression,
+            int voiceChangerAccount,
+            long voiceChangerDialogId,
             @NonNull AudioRecorderDiagnostics diagnostics,
             @NonNull Callback callback
     ) {
@@ -102,6 +117,8 @@ final class AudioCapture {
         this.prefixStartMs = prefixStartMs;
         this.prefixEndMs = prefixEndMs;
         this.noiseSuppression = noiseSuppression;
+        this.voiceChangerAccount = voiceChangerAccount;
+        this.voiceChangerDialogId = voiceChangerDialogId;
         this.diagnostics = diagnostics;
         this.callback = callback;
         captureThread = new HandlerThread("AudioRecorderCapture", Process.THREAD_PRIORITY_AUDIO);
@@ -250,6 +267,22 @@ final class AudioCapture {
                             + ", captureFrameSamples=" + FRAME_SAMPLES);
                 }
             }
+            // === VOICE_CHANGER START === (init voice changer for this recording)
+            try {
+                voiceChanger = VoiceChangerUtils.createVoiceChangerIfNeeded(
+                        voiceChangerAccount,
+                        voiceChangerDialogId,
+                        VoiceChangeType.VOICE_MESSAGE,
+                        SAMPLE_RATE
+                );
+                if (voiceChanger != null) {
+                    diagnostics.log("voice changer enabled for voice message recording");
+                }
+            } catch (Throwable error) {
+                diagnostics.error("voice changer init failed", error);
+                voiceChanger = null;
+            }
+            // === VOICE_CHANGER END ===
             long initialFileSize = encoder.flush();
             diagnostics.log("Opus encoder started: prefix="
                     + (prefixFile == null ? "none" : prefixFile.getName()
@@ -331,10 +364,114 @@ final class AudioCapture {
             frameBuffer.position(0);
             frameBuffer.limit(byteCount);
         }
+        // === VOICE_CHANGER START === (transform frame before Opus encoding)
+        if (voiceChanger != null) {
+            applyVoiceChanger(frameBuffer, byteCount);
+        }
+        // === VOICE_CHANGER END ===
         if (encoder == null || encoder.writeFrame(frameBuffer, byteCount) == 0) {
             throw new IllegalStateException("Native Opus encoding failed");
         }
     }
+
+    // === VOICE_CHANGER START === (voice changer helpers for recorded voice message audio)
+    private void applyVoiceChanger(@NonNull ByteBuffer frame, int byteCount) {
+        try {
+            byte[] raw = VoiceChangerUtils.getBytesFromByteBuffer(frame, byteCount);
+            voiceChanger.write(raw);
+            byte[] changed = pollChangedVoiceFrame();
+            frame.clear();
+            if (changed == null) {
+                // Vocoder buffers a window: write a silence placeholder, keep audio ordered.
+                for (int i = 0; i < byteCount; i++) frame.put((byte) 0);
+            } else if (changed.length >= byteCount) {
+                frame.put(changed, 0, byteCount);
+                if (changed.length > byteCount) {
+                    byte[] rest = new byte[changed.length - byteCount];
+                    System.arraycopy(changed, byteCount, rest, 0, rest.length);
+                    changedVoiceQueue.addFirst(rest);
+                }
+            } else {
+                frame.put(changed);
+                for (int i = changed.length; i < byteCount; i++) frame.put((byte) 0);
+            }
+            frame.position(0);
+            frame.limit(byteCount);
+        } catch (Throwable error) {
+            diagnostics.error("voice changer processing failed", error);
+            voiceChanger = null;
+            frame.clear();
+            frame.position(0);
+            frame.limit(Math.min(byteCount, frame.capacity()));
+        }
+    }
+
+    private byte[] pollChangedVoiceFrame() throws Exception {
+        byte[] changed = changedVoiceQueue.poll();
+        if (changed != null) return changed;
+        changed = voiceChanger.readAll();
+        if (changed != null && changed.length > 0) return changed;
+        long deadline = SystemClock.elapsedRealtime() + 400L;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (voiceChanger.isVoiceChangingFinished()) break;
+            Thread.sleep(5L);
+            changed = voiceChanger.readAll();
+            if (changed != null && changed.length > 0) return changed;
+        }
+        return null;
+    }
+
+    private void drainChangedVoiceQueueToEncoder() {
+        if (encoder == null) return;
+        while (!changedVoiceQueue.isEmpty()) {
+            byte[] part = changedVoiceQueue.poll();
+            int offset = 0;
+            while (offset < part.length) {
+                int room = FRAME_BYTES - frameBuffer.position();
+                int take = Math.min(room, part.length - offset);
+                frameBuffer.put(part, offset, take);
+                offset += take;
+                if (frameBuffer.position() == FRAME_BYTES) {
+                    frameBuffer.position(0);
+                    frameBuffer.limit(FRAME_BYTES);
+                    if (encoder.writeFrame(frameBuffer, FRAME_BYTES) == 0) {
+                        throw new IllegalStateException("Native Opus encoding failed");
+                    }
+                    frameBuffer.clear();
+                }
+            }
+        }
+    }
+
+    private void flushVoiceChangerTail() {
+        if (voiceChanger == null || encoder == null) return;
+        try {
+            voiceChanger.notifyWritingFinished();
+            long deadline = SystemClock.elapsedRealtime() + 1500L;
+            while (!voiceChanger.isVoiceChangingFinished() && SystemClock.elapsedRealtime() < deadline) {
+                byte[] tail = voiceChanger.readAll();
+                if (tail != null && tail.length > 0) changedVoiceQueue.add(tail);
+                drainChangedVoiceQueueToEncoder();
+                if (changedVoiceQueue.isEmpty()) Thread.sleep(5L);
+            }
+            byte[] tail = voiceChanger.readAll();
+            if (tail != null && tail.length > 0) changedVoiceQueue.add(tail);
+            drainChangedVoiceQueueToEncoder();
+            if (frameBuffer.position() > 0) {
+                int n = frameBuffer.position();
+                for (int i = n; i < FRAME_BYTES; i++) frameBuffer.put((byte) 0);
+                frameBuffer.position(0);
+                frameBuffer.limit(FRAME_BYTES);
+                if (encoder.writeFrame(frameBuffer, FRAME_BYTES) == 0) {
+                    throw new IllegalStateException("Native Opus encoding failed");
+                }
+                frameBuffer.clear();
+            }
+        } catch (Throwable error) {
+            diagnostics.error("voice changer flush failed", error);
+        }
+    }
+    // === VOICE_CHANGER END ===
 
     private void finishEncoding(long samples, @Nullable Exception captureFailure) {
         if (encodingFinished) return;
@@ -342,9 +479,22 @@ final class AudioCapture {
         Exception failure = encoderFailure != null ? encoderFailure : captureFailure;
         try {
             if (failure == null && encoder != null && frameBuffer.position() > 0) {
-                encodeFrame(frameBuffer.position());
-                frameBuffer.clear();
+                // === VOICE_CHANGER START === (pending raw samples go through the vocoder too)
+                if (voiceChanger != null) {
+                    int pending = frameBuffer.position();
+                    voiceChanger.write(VoiceChangerUtils.getBytesFromByteBuffer(frameBuffer, pending));
+                    frameBuffer.clear();
+                } else {
+                    encodeFrame(frameBuffer.position());
+                    frameBuffer.clear();
+                }
+                // === VOICE_CHANGER END ===
             }
+            // === VOICE_CHANGER START === (flush buffered vocoder tail before finalizing)
+            if (failure == null && encoder != null && voiceChanger != null) {
+                flushVoiceChangerTail();
+            }
+            // === VOICE_CHANGER END ===
         } catch (Throwable error) {
             failure = asException(error);
         } finally {
